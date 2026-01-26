@@ -32,6 +32,5 @@ test:
 	prove -lv t/core.t
 
 clean:
-	rm *{.tdy,.~.bak,.patch}
-
+	@rm *{.tdy,~,.bak,.patch} >/dev/null 2>&1 || true
 # eof
