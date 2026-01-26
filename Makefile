@@ -1,5 +1,8 @@
 EXE := rvi
 
+tidy:
+	perltidy -pro=.perltidyrc -b *.pl lib/*.pm t/*.t
+
 readme:
 	podselect $(EXE).pl > README.pod
 
@@ -22,5 +25,8 @@ bat:
 
 winstall: bat
 	mv $(EXE).pl.bat $(HOME)/bin/ 
+
+test:
+	prove -lv t/core.t
 
 # eof
