@@ -445,7 +445,44 @@ sub set_last_search {
 sub search_next {
     my ($E) = @_;
     return 0 if !$E->{has_search};
-    return search_from( $E, $E->{last_search}, start_after_cursor => 1 );
+
+    my $pat = $E->{last_search};
+    my $dir = $E->{last_search_dir} // 1;
+
+    if ( $dir == -1 ) {
+
+        # backward
+        return 1 if search_backward_from( $E, $pat, start_before_cursor => 1 );
+
+        # wrap: try from EOF
+        my ( $save_cy, $save_cx, $save_wx ) =
+          ( $E->{cy}, $E->{cx}, $E->{want_x} );
+        Viedit::Core::goto_eof($E);
+        $E->{cx}     = length( $E->{lines}[ $E->{cy} ] // '' );
+        $E->{want_x} = $E->{cx};
+
+        my $ok = search_backward_from( $E, $pat, start_before_cursor => 1 );
+        if ( !$ok ) {
+            ( $E->{cy}, $E->{cx}, $E->{want_x} ) =
+              ( $save_cy, $save_cx, $save_wx );
+        }
+        return $ok ? 2 : 0;    # 2 = found after wrap
+    }
+
+    # forward
+    return 1 if search_from( $E, $pat, start_after_cursor => 1 );
+
+    # wrap: try from BOF
+    my ( $save_cy, $save_cx, $save_wx ) = ( $E->{cy}, $E->{cx}, $E->{want_x} );
+    Viedit::Core::goto_bof($E);
+    $E->{cx}     = 0;
+    $E->{want_x} = 0;
+
+    my $ok = search_from( $E, $pat, start_after_cursor => 0 );   # include col 0
+    if ( !$ok ) {
+        ( $E->{cy}, $E->{cx}, $E->{want_x} ) = ( $save_cy, $save_cx, $save_wx );
+    }
+    return $ok ? 2 : 0;
 }
 
 # ============================
@@ -872,6 +909,7 @@ sub handle_normal {
         Viedit::Core::push_jump($E);
         my $ok = Viedit::Core::search_next($E);
         set_status( $E, "not found" ) if !$ok;
+        set_status( $E, "wrapped" )   if $ok == 2;
         return;
     }
 

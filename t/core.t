@@ -78,4 +78,14 @@ sub inv_ok {
     inv_ok($E, "after search");
 }
 
+# --- search_next wraps forward ---
+{
+    my $E = Viedit::Core::mk_state(lines => ['foo','x foo','y','foo z'], cy => 3, cx => 0);
+    Viedit::Core::set_last_search($E, 'foo', 1);
+
+    my $ok = Viedit::Core::search_next($E);
+    ok($ok, "search_next succeeded with wrap");
+    is_deeply([$E->{cy}, $E->{cx}], [0,0], "wrapped to first match");
+}
+
 done_testing;
