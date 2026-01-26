@@ -63,7 +63,7 @@ sub inv_ok {
     my $E = Viedit::Core::mk_state(lines => ['one','two'], cx => 0, cy => 0);
     Viedit::Core::yank_line($E);         # yank "one"
     Viedit::Core::undo_save($E);
-    ok(Viedit::Core::paste_line_below($E), "paste succeeded");
+    ok(Viedit::Core::paste_lines_below($E), "paste succeeded");
     is(buf($E), "one\none\ntwo", "pasted yanked line below");
     is_deeply([$E->{cy}, $E->{cx}], [1,0], "cursor moved to pasted line");
     inv_ok($E, "after paste");
@@ -123,6 +123,85 @@ sub inv_ok {
     Viedit::Core::undo_save($E);
     Viedit::Core::insert_char($E, 'X');
     is($E->{lines}[0], 'abcX', "insertion after A appends at EOL");
+}
+
+# --- region mark: bounds + normalization ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'abcde', 'fghij' ],
+        cy    => 0,
+        cx    => 0,
+    );
+
+    # Mark region from (0,2) to (1,3)
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 2 };
+    $E->{region_point}  = { cy => 1, cx => 3 };
+
+    my ( $sy, $sx, $ey, $ex ) = Viedit::Core::region_bounds($E);
+    is_deeply( [ $sy, $sx, $ey, $ex ], [ 0, 2, 1, 3 ], "region_bounds returns anchor->point" );
+
+    # Now reverse anchor/point; bounds should normalize
+    $E->{region_anchor} = { cy => 1, cx => 3 };
+    $E->{region_point}  = { cy => 0, cx => 2 };
+
+    ( $sy, $sx, $ey, $ex ) = Viedit::Core::region_bounds($E);
+    is_deeply( [ $sy, $sx, $ey, $ex ], [ 0, 2, 1, 3 ], "region_bounds normalizes reversed endpoints" );
+
+    Viedit::Core::clear_region($E);
+    ok( !$E->{region_active}, "clear_region clears region_active" );
+    ok( !defined $E->{region_anchor} && !defined $E->{region_point}, "clear_region clears endpoints" );
+}
+
+# --- region mark + delete (multi-line, charwise) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'abcde', 'fghij', 'klm' ],
+        cy    => 0,
+        cx    => 0,
+    );
+
+    # Select from (0,2) up to (1,3) [end is exclusive]
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 2 };
+    $E->{region_point}  = { cy => 1, cx => 3 };
+
+    ok( Viedit::Core::delete_region($E), "delete_region succeeds" );
+
+    # delete_region yanks first, then deletes, then merges
+    is( $E->{yank_kind}, 'char', "delete_region yanks as char" );
+    is( $E->{yank_text}, "cde\nfgh", "delete_region yanked expected text" );
+    ok( $E->{has_yank}, "has_yank set" );
+
+    is_deeply( $E->{lines}, [ 'abij', 'klm' ], "region deleted and lines merged" );
+    is_deeply( [ $E->{cy}, $E->{cx} ], [ 0, 2 ], "cursor moved to start of deleted region" );
+    ok( $E->{dirty}, "dirty set" );
+
+    ok( !$E->{region_active}, "region cleared after delete_region" );
+}
+
+# --- region mark + yank (multi-line, charwise) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'abcde', 'fghij', 'klm' ],
+        cy    => 0,
+        cx    => 0,
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 2 };
+    $E->{region_point}  = { cy => 1, cx => 3 };
+
+    ok( Viedit::Core::yank_region($E), "yank_region succeeds" );
+    is( $E->{yank_kind}, 'char', "yank_region sets yank_kind=char" );
+    is( $E->{yank_text}, "cde\nfgh", "yank_region yanks expected text" );
+    ok( $E->{has_yank}, "has_yank set" );
+
+    # yank_region should not mutate the buffer
+    is_deeply( $E->{lines}, [ 'abcde', 'fghij', 'klm' ], "yank_region does not change lines" );
+
+    # yank_region does not clear region (UI typically clears after y)
+    ok( $E->{region_active}, "region still active after yank_region" );
 }
 
 done_testing;

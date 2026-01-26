@@ -37,10 +37,93 @@ sub mk_state {
         insert_burst => 0,
         quit         => 0,
     };
+}
 
+sub _pos_le {
+    my ( $ay, $ax, $by, $bx ) = @_;
+    return 1 if $ay < $by;
+    return 0 if $ay > $by;
+    return $ax <= $bx;
+}
+
+sub region_bounds {
+    my ($E) = @_;
+    return undef if !$E->{region_active};
+    my ( $ay, $ax ) = ( $E->{region_anchor}{cy}, $E->{region_anchor}{cx} );
+    my ( $by, $bx ) = ( $E->{region_point}{cy},  $E->{region_point}{cx} );
+
+    # normalize so (sy,sx) <= (ey,ex)
+    if ( !_pos_le( $ay, $ax, $by, $bx ) ) {
+        ( $ay, $ax, $by, $bx ) = ( $by, $bx, $ay, $ax );
+    }
+    return ( $ay, $ax, $by, $bx );
+}
+
+sub clear_region {
+    my ($E) = @_;
+    $E->{region_active} = 0;
+    $E->{region_anchor} = undef;
+    $E->{region_point}  = undef;
+    return;
+}
+
+sub yank_region {
+    my ($E) = @_;
+    my ( $sy, $sx, $ey, $ex ) = region_bounds($E);
+    return 0 if !defined $sy;
+
+    my @lines = @{ $E->{lines} };
+    my $out   = '';
+
+    if ( $sy == $ey ) {
+        my $line = $lines[$sy] // '';
+        $out = substr( $line, $sx, $ex - $sx );
+    }
+    else {
+        my $first = $lines[$sy] // '';
+        $out .= substr( $first, $sx ) . "\n";
+        for my $y ( $sy + 1 .. $ey - 1 ) {
+            $out .= ( $lines[$y] // '' ) . "\n";
+        }
+        my $last = $lines[$ey] // '';
+        $out .= substr( $last, 0, $ex );
+    }
+
+    $E->{yank_kind} = 'char';
+    $E->{yank_text} = $out;
+    $E->{has_yank}  = 1;
+    return 1;
+}
+
+sub delete_region {
+    my ($E) = @_;
+    my ( $sy, $sx, $ey, $ex ) = region_bounds($E);
+    return 0 if !defined $sy;
+
+    yank_region($E);
+
+    if ( $sy == $ey ) {
+        my $line = $E->{lines}[$sy] // '';
+        substr( $line, $sx, $ex - $sx, '' );
+        $E->{lines}[$sy] = $line;
+    }
+    else {
+        my $first = $E->{lines}[$sy] // '';
+        my $last  = $E->{lines}[$ey] // '';
+        my $new   = substr( $first, 0, $sx ) . substr( $last, $ex );
+
+        splice @{ $E->{lines} }, $sy, ( $ey - $sy + 1 ), $new;
+    }
+
+    $E->{cy}     = $sy;
+    $E->{cx}     = $sx;
+    $E->{want_x} = $sx;
+
+    $E->{dirty} = 1;
     clamp_cursor($E);
-    $E->{want_x} = $E->{cx} if !defined $E->{want_x};
-    return $E;
+    ensure_cursor_visible($E);
+    clear_region($E);
+    return 1;
 }
 
 sub push_jump {
@@ -52,6 +135,8 @@ sub push_jump {
         my $t = $st->[-1];
         return if $t->{cy} == $E->{cy} && $t->{cx} == $E->{cx};
     }
+
+    $E->{last_jump} = { cy => $E->{cy}, cx => $E->{cx} };    # before you move
 
     push @$st,
       {
@@ -476,15 +561,85 @@ sub delete_line {
     return;
 }
 
-sub paste_line_below {
-    my ($E) = @_;
-    return 0 if !$E->{has_yank};
-    splice @{ $E->{lines} }, $E->{cy} + 1, 0, $E->{yank_line};
+sub _insert_text_at_cursor {
+    my ( $E, $txt ) = @_;
+    my @parts = split /\n/, $txt, -1;    # keep trailing empty
+
+    # If yank_text ends with "\n", split will include a trailing empty element.
+    # We want to preserve that exactly.
+    my $ends_with_nl = ( $txt =~ /\n\z/ ) ? 1 : 0;
+    pop @parts if $ends_with_nl;    # drop the synthetic last empty line
+
+    my $cy = $E->{cy};
+    my $cx = $E->{cx};
+
+    my $line  = $E->{lines}[$cy] // '';
+    my $left  = substr( $line, 0, $cx );
+    my $right = substr( $line, $cx );
+
+    if ( @parts <= 1 ) {
+
+        # single-line insert
+        my $ins = @parts ? $parts[0] : '';
+        $E->{lines}[$cy] = $left . $ins . $right;
+        $E->{cx}         = $cx + length($ins);
+        $E->{want_x}     = $E->{cx};
+        ensure_cursor_visible($E);
+        return;
+    }
+
+    # multi-line insert
+    my $first = shift @parts;
+    my $last  = pop @parts;
+
+    my @new = ( $left . $first, @parts, $last . $right );
+    splice @{ $E->{lines} }, $cy, 1, @new;
+
+    $E->{cy}     = $cy + $#new;
+    $E->{cx}     = length($last);
+    $E->{want_x} = $E->{cx};
+    ensure_cursor_visible($E);
+    return;
+}
+
+sub paste_lines_below {
+    my ( $E, $count ) = @_;
+    return 0   if !$E->{has_yank};
+    $count = 1 if !defined($count) || $count < 1;
+
+    # Charwise paste: insert yank_text at cursor (minimal, useful behavior)
+    if ( ( $E->{yank_kind} // '' ) eq 'char' ) {
+        my $txt = $E->{yank_text} // '';
+        return 0 if $txt eq '';
+
+        for ( 1 .. $count ) {
+            _insert_text_at_cursor( $E, $txt );
+        }
+        $E->{dirty} = 1;
+        return length($txt) * $count;    # nonzero => success
+    }
+
+    # Linewise paste (existing behavior)
+    my @block =
+      (      ( $E->{yank_kind} // '' ) eq 'line'
+          && $E->{yank_lines}
+          && @{ $E->{yank_lines} } )
+      ? @{ $E->{yank_lines} }
+      : ( $E->{yank_line} // '' );
+
+    my @to_insert;
+    for ( 1 .. $count ) {
+        push @to_insert, @block;
+    }
+
+    splice @{ $E->{lines} }, $E->{cy} + 1, 0, @to_insert;
+
     $E->{cy}++;
     $E->{cx}     = 0;
     $E->{want_x} = 0;
     $E->{dirty}  = 1;
-    return 1;
+
+    return scalar(@to_insert);
 }
 
 sub open_line_below {
@@ -782,7 +937,16 @@ sub render_status {
 
     my $msg =
       $E->{status_msg} && $E->{status_until} > time() ? $E->{status_msg} : '';
-    my $left = $msg ne '' ? $msg : "$mode $name$mod";
+    my $region = '';
+    if ( $E->{region_active} && $E->{region_anchor} && $E->{region_point} ) {
+        my ( $sy, $sx, $ey, $ex ) = Viedit::Core::region_bounds($E);
+        if ( defined $sy ) {
+            $region = sprintf( " REGION %d:%d-%d:%d",
+                $sy + 1, $sx + 1, $ey + 1, $ex + 1 );
+        }
+    }
+
+    my $left = $msg ne '' ? $msg : "$mode $name$mod$region";
 
     my $line  = $left;
     my $space = $cols - length($pos) - 1;
@@ -862,6 +1026,7 @@ sub read_key {
     # Control keys
     my $o = ord($ch);
     if ( $o < 32 ) {
+        return '<C-X>' if $o == 24;    # ^X
         return '<C-S>' if $o == 19;    # ^S
         return '<C-O>' if $o == 15;    # ^O
         return '<C-Q>' if $o == 17;    # ^Q
@@ -889,6 +1054,22 @@ sub dispatch_key {
 sub handle_normal {
     my ( $E, $key ) = @_;
 
+    # if region marked, delete it
+    if ( $key eq 'd' && $E->{region_active} ) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::delete_region($E);
+        set_status( $E, "region deleted" );
+        return;
+    }
+
+    # if region marked, copy it
+    if ( $key eq 'y' && $E->{region_active} ) {
+        Viedit::Core::yank_region($E);
+        Viedit::Core::clear_region($E);
+        set_status( $E, "region yanked" );
+        return;
+    }
+
     # operator-pending
     if ( defined $E->{pending} ) {
         my $p = $E->{pending};
@@ -898,6 +1079,7 @@ sub handle_normal {
             if ( $key eq 'd' ) {
                 Viedit::Core::undo_save($E);
                 Viedit::Core::delete_line($E);
+                set_status( $E, "line deleted" );
             }
             else {
                 set_status( $E, "expected 'd'" );
@@ -907,7 +1089,7 @@ sub handle_normal {
         elsif ( $p eq 'y' ) {
             if ( $key eq 'y' ) {
                 Viedit::Core::yank_line($E);
-                set_status( $E, "yanked" );
+                set_status( $E, "line yanked" );
             }
             else {
                 set_status( $E, "expected 'y'" );
@@ -955,6 +1137,26 @@ sub handle_normal {
         return;
     }
 
+    # region marking
+    if ( $key eq '<C-X>' ) {
+        if ( $E->{pending_cx} ) {
+            $E->{pending_cx} = 0;
+
+            my $lj = $E->{last_jump};
+            if ( !$lj ) { set_status( $E, "no previous jump" ); return; }
+
+            $E->{region_anchor} = { cy => $lj->{cy}, cx => $lj->{cx} };
+            $E->{region_point}  = { cy => $E->{cy},  cx => $E->{cx} };
+            $E->{region_active} = 1;
+
+            set_status( $E, "region set" );
+            return;
+        }
+        $E->{pending_cx} = 1;
+        return;
+    }
+    $E->{pending_cx} = 0;    # clear chord if any other key arrives
+
     # jumpstack
     if ( $key eq '<C-O>' ) {
         my $ok = Viedit::Core::jump_back($E);
@@ -999,7 +1201,7 @@ sub handle_normal {
     }
     if ( $key eq 'p' ) {
         Viedit::Core::undo_save($E);
-        my $ok = Viedit::Core::paste_line_below($E);
+        my $ok = Viedit::Core::paste_lines_below($E);
         set_status( $E, "nothing to paste" ) if !$ok;
         return;
     }
@@ -1477,5 +1679,5 @@ RVI is a small personal editor by Rich.
 
 This program is free software; you can redistribute it and/or modify it
 under the same terms as Perl itself.
-
+ 
 =cut
