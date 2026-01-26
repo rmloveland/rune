@@ -3,7 +3,7 @@ EXE := rvi
 all: install
 
 tidy:
-	perltidy $(EXE).pl
+	perltidy -b $(EXE).pl
 
 readme:
 	podselect $(EXE).pl > README.pod
