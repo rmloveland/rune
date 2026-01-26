@@ -787,6 +787,13 @@ sub handle_insert {
 
     if ( $key eq '<ESC>' ) { Viedit::Core::leave_insert($E); return; }
 
+# INSERT mode (add near top of handle_insert)
+if ( $key eq '<C-S>' ) {
+    my $ok = save_file($E);
+    set_status( $E, "written" ) if $ok;
+    return;
+}
+
     # allow arrows in insert as movement (nice & small)
     if ( $key eq '<LEFT>' )  { Viedit::Core::move_left($E);  return; }
     if ( $key eq '<RIGHT>' ) { Viedit::Core::move_right($E); return; }
@@ -885,9 +892,21 @@ sub load_file {
 sub save_file {
     my ($E) = @_;
     my $fn = $E->{filename};
+
+    # If no filename was provided, prompt for one (like :w).
+    # For safety, error if the file already exists.
     if ( !$fn || $fn eq '' ) {
-        set_status( $E, "no filename" );
-        return 0;
+        my $name = prompt( $E, "Write file: " );
+        if ( !defined($name) || $name eq '' ) {
+            set_status( $E, "cancelled" );
+            return 0;
+        }
+        if ( -e $name ) {
+            set_status( $E, "exists: $name" );
+            return 0;
+        }
+        $E->{filename} = $name;
+        $fn = $name;
     }
 
     my $tmp = "$fn.$$\.tmp";
