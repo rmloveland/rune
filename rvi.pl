@@ -1477,254 +1477,282 @@ unless (caller) { exit RVI::main(@ARGV) }
 
 __END__
 
+=pod
+
+=encoding UTF-8
+
 =head1 NAME
 
-rvi - Rich's vi: a tiny vi-like terminal editor (Perl, portable)
+rvi (Rich's vi) - a tiny vi-ish terminal editor in one Perl file
 
 =head1 SYNOPSIS
 
-  rvi.pl [FILE]
+  # edit an existing file
+  rvi.pl path/to/file.txt
 
-Examples:
-
-  rvi.pl notes.txt
-  rvi.pl              # starts with an empty buffer (no filename)
+  # start with an empty buffer
+  rvi.pl
 
 =head1 DESCRIPTION
 
-RVI is a minimal, terminal-only, vi-inspired editor written in Perl.  It
-implements a small, practical subset of vi geared toward interactive
-editing (no ex mode, no scripting).  The design aims to keep the core
-editing logic separate from terminal I/O so it can be unit-tested.
+RVI is a small, terminal-only, vi-compatible-in-spirit text editor.
+It implements a proper subset of Vim/vi visual-mode editing (no Ex
+command language, no scripting).
 
-RVI uses a full-screen redraw approach with ANSI cursor positioning.
-It disables terminal autowrap while running to avoid display glitches.
+RVI is intentionally minimalist:
+
+=over
+
+=item * NORMAL and INSERT modes
+
+=item * Literal (non-regex) search with wraparound repeat
+
+=item * Linewise yank/delete/paste and a simple charwise region
+
+=item * Jump stack (C<Ctrl-O>) and a lightweight mark
+
+=item * Multi-level undo (with insert coalescing)
+
+=item * Best-effort copying of yanks/deletes to the system clipboard
+
+=back
 
 =head1 MODES
 
-RVI has two editing modes plus a simple search prompt.
+=head2 NORMAL
 
-=head2 NORMAL mode
+Default mode for navigation and commands.
 
-Navigation and editing commands (vi-ish).
+=head2 INSERT
 
-=head2 INSERT mode
-
-Text insertion and basic editing.  Press C<Esc> to return to NORMAL.
-
-=head2 Search prompt
-
-Press C</> in NORMAL mode to enter a prompt on the status line.  The
-pattern is a literal string (not a regex).  Press C<Enter> to search,
-or C<Esc> to cancel.
+Text insertion. Press C<Esc> to return to NORMAL.
 
 =head1 COMMANDS
 
-=head2 NORMAL mode keys
+The following commands are available.
 
-Movement:
+=head2 Movement
 
-=over 4
+=over
 
-=item C<h>, C<j>, C<k>, C<l>
+=item h j k l
 
-Move left, down, up, right.  The arrow keys also work.
-
-=item C<0>, C<$>
-
-Move to beginning/end of the current line.
-
-=item C<gg>
-
-Go to the first line.
-
-=item C<G>
-
-Go to the last line.
-
-=item C<PageUp>, C<PageDown>, C<Ctrl-F>, C<Ctrl-B>
-
-Page up/down.
-
-=back
-
-Mode changes / line opens:
-
-=over 4
-
-=item C<i>
-
-Enter INSERT mode before the cursor.
-
-=item C<a>
-
-Enter INSERT mode after the cursor.
-
-=item C<o>
-
-Open a new line below and enter INSERT mode.
-
-=item C<O>
-
-Open a new line above and enter INSERT mode.
-
-=back
-
-Edits:
-
-=over 4
-
-=item C<x>
-
-Delete the character under the cursor.
-
-=item C<dd>
-
-Delete (cut) the current line (linewise).  Also yanks the line.
-
-=item C<yy>
-
-Yank (copy) the current line (linewise).
-
-=item C<p>
-
-Paste the yanked/deleted line below the current line.
-
-=item C<u>
-
-Undo (single-level).  Insert-mode edits are undone as one "burst"
-(from entering INSERT mode until leaving it).
-
-=back
-
-Search:
-
-=over 4
-
-=item C</> I<text> C<Enter>
-
-Literal search forward for I<text> (no wrap).
-
-=item C<n>
-
-Repeat the last search (forward, no wrap).
-
-=back
-
-File / exit:
-
-=over 4
-
-=item C<Ctrl-S>
-
-Save the current buffer to the original filename.  (If no filename was
-provided on startup, saving is not available.)
-
-=item C<q>
-
-Quit if the buffer is not modified; otherwise shows a warning message.
-
-=item C<Q> or C<Ctrl-Q>
-
-Force quit (discard changes).
-
-=back
-
-=head2 INSERT mode keys
-
-=over 4
-
-=item Printable characters
-
-Insert at the cursor.
-
-=item C<Enter>
-
-Insert a newline (split the line at the cursor).
-
-=item C<Backspace>
-
-Delete the character before the cursor; at column 0, merges with the
-previous line.
-
-=item C<Tab>
-
-Insert a literal tab character (C<\t>).
-
-=item C<Esc>
-
-Return to NORMAL mode.
+Left / down / up / right.
 
 =item Arrow keys
 
-Move the cursor while staying in INSERT mode.
+Also supported.
+
+=item 0
+
+Beginning of line.
+
+=item $
+
+End of line.
+
+=item w / b
+
+Next word / previous word (simple definition: C</\w/> word characters).
+
+=item PageDown, Ctrl-F, Space
+
+Page down.
+
+=item PageUp, Ctrl-B, Backspace
+
+Page up.
+
+=item gg
+
+Go to beginning of file.
+
+=item G
+
+Go to end of file.
+
+=item Ctrl-O
+
+Jump back to the previous stored jump location.
 
 =back
 
-=head1 STATUS LINE
+=head2 Insert / change
 
-The bottom line shows the current mode, filename, a modified marker
-C<[+]> when the buffer is dirty, and the current line/column position.
-Transient messages (errors, prompts, confirmations) appear there as well.
+=over
+
+=item i
+
+Enter INSERT before cursor.
+
+=item a
+
+Enter INSERT after cursor.
+
+=item A
+
+Go to end of line and enter INSERT.
+
+=item o / O
+
+Open a new line below / above and enter INSERT.
+
+=item x
+
+Delete character under cursor.
+
+=back
+
+=head2 Undo
+
+=over
+
+=item u
+
+Undo the last change. Undo is multi-level.
+
+Insert mode edits are coalesced so that a single insert "burst" is undone
+in one step.
+
+=back
+
+=head2 Yank / delete / paste
+
+All yank/delete operations also copy to the system clipboard (best effort).
+
+=over
+
+=item yy
+
+Yank (copy) current line.
+
+=item dd
+
+Delete current line.
+
+=item p
+
+Paste below (linewise) or paste inserted text (charwise region yank).
+
+=back
+
+=head2 Marks, region selection, and region ops
+
+RVI has a small, non-visual "region" selection that can be used to yank
+or delete a span of text.
+
+=over
+
+=item m
+
+Set a mark at the current position. Internally this pushes the jump stack
+so the location can be used as a region anchor.
+
+=item Ctrl-X Ctrl-X
+
+Set the region from the last mark/jump location to the current cursor.
+
+=item y
+
+If a region is active, yank the region (charwise, may span lines).
+
+=item d
+
+If a region is active, delete the region (charwise, may span lines).
+
+=back
+
+=head2 Search
+
+Search is literal (not a regex).
+
+=over
+
+=item /text
+
+Search forward for C<text>.
+
+=item n
+
+Repeat the last search in the same direction.
+
+Repeat search wraps around the buffer automatically.
+
+=back
+
+=head2 Redraw
+
+=over
+
+=item R
+
+Force a full screen redraw.
+
+=back
+
+=head2 Save / quit
+
+=over
+
+=item Ctrl-S
+
+Save.
+
+If no filename was provided at startup, RVI prompts for a filename.
+For safety, the save-as prompt refuses to overwrite an existing file.
+
+=item q
+
+Quit if unmodified.
+
+=item Q or Ctrl-Q
+
+Quit without checking modification state.
+
+=back
+
+=head1 CLIPBOARD
+
+Whenever text is yanked or deleted, RVI attempts to copy it to the system
+clipboard using an external command:
+
+=over
+
+=item * macOS: C<pbcopy>
+
+=item * Windows: C<clip>
+
+=item * Wayland: C<wl-copy> (if available)
+
+=item * X11: C<xclip> or C<xsel> (if available)
+
+=back
+
+If no suitable clipboard helper is found, clipboard copy is skipped.
 
 =head1 FILE BEHAVIOR
 
-When saving, RVI writes to a temporary file in the same directory and
-then renames it over the original.  Output is written with a newline
-after every buffer line (including the last line).
+RVI writes files by creating a temporary file in the same directory and
+then renaming it into place.
 
 =head1 LIMITATIONS
 
-RVI is intentionally small.  Notable limitations:
+=over
 
-=over 4
+=item * No Ex command language, scripting, macros, registers, or visual painting.
 
-=item *
+=item * No horizontal scrolling.
 
-No ex mode, no colon commands, no visual selection, no macros.
+=item * No syntax highlighting.
 
-=item *
-
-No syntax highlighting, no mouse support, no split windows.
-
-=item *
-
-No horizontal scrolling (lines are truncated to the screen width).
-
-=item *
-
-Single yank register (linewise only).
-
-=item *
-
-Single-level undo.
-
-=item *
-
-Search is forward-only, literal only, and does not wrap.
-
-=back
-
-=head1 DEPENDENCIES
-
-RVI uses standard Perl plus:
-
-=over 4
-
-=item *
-
-Term::ReadKey
-
-=item *
-
-Time::HiRes
+=item * Word motions are intentionally simple.
 
 =back
 
 =head1 EXIT STATUS
 
-Exits with status 0 on normal termination.  Fatal errors may raise an
-exception.
+Exits with 0 on normal exit. Non-zero exit codes may be used for fatal
+startup errors.
 
 =head1 AUTHOR
 
@@ -1734,5 +1762,5 @@ RVI is a small personal editor by Rich.
 
 This program is free software; you can redistribute it and/or modify it
 under the same terms as Perl itself.
- 
+
 =cut
