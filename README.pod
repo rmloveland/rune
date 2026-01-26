@@ -1,0 +1,258 @@
+=head1 NAME
+
+rvi - Rich's vi: a tiny vi-like terminal editor (Perl, portable)
+
+=head1 SYNOPSIS
+
+  rvi.pl [FILE]
+
+Examples:
+
+  rvi.pl notes.txt
+  rvi.pl              # starts with an empty buffer (no filename)
+
+=head1 DESCRIPTION
+
+RVI is a minimal, terminal-only, vi-inspired editor written in Perl.  It
+implements a small, practical subset of vi geared toward interactive
+editing (no ex mode, no scripting).  The design aims to keep the core
+editing logic separate from terminal I/O so it can be unit-tested.
+
+RVI uses a full-screen redraw approach with ANSI cursor positioning.
+It disables terminal autowrap while running to avoid display glitches.
+
+=head1 MODES
+
+RVI has two editing modes plus a simple search prompt.
+
+=head2 NORMAL mode
+
+Navigation and editing commands (vi-ish).
+
+=head2 INSERT mode
+
+Text insertion and basic editing.  Press C<Esc> to return to NORMAL.
+
+=head2 Search prompt
+
+Press C</> in NORMAL mode to enter a prompt on the status line.  The
+pattern is a literal string (not a regex).  Press C<Enter> to search,
+or C<Esc> to cancel.
+
+=head1 COMMANDS
+
+=head2 NORMAL mode keys
+
+Movement:
+
+=over 4
+
+=item C<h>, C<j>, C<k>, C<l>
+
+Move left, down, up, right.  The arrow keys also work.
+
+=item C<0>, C<$>
+
+Move to beginning/end of the current line.
+
+=item C<gg>
+
+Go to the first line.
+
+=item C<G>
+
+Go to the last line.
+
+=item C<PageUp>, C<PageDown>
+
+Page up/down.
+
+=back
+
+Mode changes / line opens:
+
+=over 4
+
+=item C<i>
+
+Enter INSERT mode before the cursor.
+
+=item C<a>
+
+Enter INSERT mode after the cursor.
+
+=item C<o>
+
+Open a new line below and enter INSERT mode.
+
+=item C<O>
+
+Open a new line above and enter INSERT mode.
+
+=back
+
+Edits:
+
+=over 4
+
+=item C<x>
+
+Delete the character under the cursor.
+
+=item C<dd>
+
+Delete (cut) the current line (linewise).  Also yanks the line.
+
+=item C<yy>
+
+Yank (copy) the current line (linewise).
+
+=item C<p>
+
+Paste the yanked/deleted line below the current line.
+
+=item C<u>
+
+Undo (single-level).  Insert-mode edits are undone as one "burst"
+(from entering INSERT mode until leaving it).
+
+=back
+
+Search:
+
+=over 4
+
+=item C</> I<text> C<Enter>
+
+Literal search forward for I<text> (no wrap).
+
+=item C<n>
+
+Repeat the last search (forward, no wrap).
+
+=back
+
+File / exit:
+
+=over 4
+
+=item C<Ctrl-S>
+
+Save the current buffer to the original filename.  (If no filename was
+provided on startup, saving is not available.)
+
+=item C<q>
+
+Quit if the buffer is not modified; otherwise shows a warning message.
+
+=item C<Q> or C<Ctrl-Q>
+
+Force quit (discard changes).
+
+=back
+
+=head2 INSERT mode keys
+
+=over 4
+
+=item Printable characters
+
+Insert at the cursor.
+
+=item C<Enter>
+
+Insert a newline (split the line at the cursor).
+
+=item C<Backspace>
+
+Delete the character before the cursor; at column 0, merges with the
+previous line.
+
+=item C<Tab>
+
+Insert a literal tab character (C<\t>).
+
+=item C<Esc>
+
+Return to NORMAL mode.
+
+=item Arrow keys
+
+Move the cursor while staying in INSERT mode.
+
+=back
+
+=head1 STATUS LINE
+
+The bottom line shows the current mode, filename, a modified marker
+C<[+]> when the buffer is dirty, and the current line/column position.
+Transient messages (errors, prompts, confirmations) appear there as well.
+
+=head1 FILE BEHAVIOR
+
+When saving, RVI writes to a temporary file in the same directory and
+then renames it over the original.  Output is written with a newline
+after every buffer line (including the last line).
+
+=head1 LIMITATIONS
+
+RVI is intentionally small.  Notable limitations:
+
+=over 4
+
+=item *
+
+No ex mode, no colon commands, no visual selection, no macros.
+
+=item *
+
+No syntax highlighting, no mouse support, no split windows.
+
+=item *
+
+No horizontal scrolling (lines are truncated to the screen width).
+
+=item *
+
+Single yank register (linewise only).
+
+=item *
+
+Single-level undo.
+
+=item *
+
+Search is forward-only, literal only, and does not wrap.
+
+=back
+
+=head1 DEPENDENCIES
+
+RVI uses standard Perl plus:
+
+=over 4
+
+=item *
+
+Term::ReadKey
+
+=item *
+
+Time::HiRes
+
+=back
+
+=head1 EXIT STATUS
+
+Exits with status 0 on normal termination.  Fatal errors may raise an
+exception.
+
+=head1 AUTHOR
+
+RVI is a small personal editor by Rich.
+
+=head1 LICENSE
+
+This program is free software; you can redistribute it and/or modify it
+under the same terms as Perl itself.
+
