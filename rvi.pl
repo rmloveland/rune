@@ -462,6 +462,7 @@ sub event_loop {
 # ---- Terminal mode ----
 sub term_enter_raw {
     ReadMode('raw');
+    print "\e[?7l";       # disable auto-wrap
     print "\e[?25h";      # ensure cursor visible
     print "\e[2J\e[H";    # clear + home
     $| = 1;
@@ -470,6 +471,7 @@ sub term_enter_raw {
 
 sub term_leave_raw {
     print "\e[0m";
+    print "\e[?7h";       # re-enable auto-wrap
     print "\e[?25h";      # show cursor
     print "\e[2J\e[H";    # clear
     ReadMode('restore');
@@ -497,6 +499,7 @@ sub render {
     my $cols   = $E->{cols};
     my $rows   = $E->{rows};
     my $text_h = $rows - 1;
+    my $safe_cols = $cols > 1 ? ($cols - 1) : 1;   # avoid full-width prints
 
     print "\e[2J\e[H";    # clear + home
 
@@ -508,7 +511,7 @@ sub render {
         }
         else {
             my $line = $E->{lines}[$i];
-            $out = substr( $line, 0, $cols );
+            $out = substr( $line, 0, $safe_cols );
         }
         print $out;
         print "\e[K\n";
