@@ -775,6 +775,13 @@ sub handle_normal {
     if ( $key eq 'q' )                    { try_quit( $E, 0 ); return; }
     if ( $key eq 'Q' || $key eq '<C-Q>' ) { try_quit( $E, 1 ); return; }
 
+    # redraw
+    if ( $key eq 'R' ) {
+        # Force a clean redraw (useful if the terminal got visually corrupted).
+        print "\e[2J\e[H";
+        return;
+    }
+
     # esc: no-op
     return if $key eq '<ESC>' || $key eq '<CTRL>';
 
