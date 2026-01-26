@@ -962,9 +962,11 @@ sub handle_normal {
         return;
     }
 
-    # mode switches / line opens
+    # mode switches
     if ( $key eq 'i' ) { Viedit::Core::enter_insert( $E, 'before' ); return; }
     if ( $key eq 'a' ) { Viedit::Core::enter_insert( $E, 'after' );  return; }
+
+    # line opens
     if ( $key eq 'o' ) {
         Viedit::Core::undo_save($E);
         Viedit::Core::open_line_below($E);
@@ -973,6 +975,13 @@ sub handle_normal {
     if ( $key eq 'O' ) {
         Viedit::Core::undo_save($E);
         Viedit::Core::open_line_above($E);
+        return;
+    }
+
+    # Append to end of line (use this all the time)
+    if ( $key eq 'A' ) {
+        Viedit::Core::move_eol($E);
+        Viedit::Core::enter_insert( $E, 'before' );
         return;
     }
 

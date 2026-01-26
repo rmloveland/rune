@@ -107,4 +107,22 @@ sub inv_ok {
     is_deeply([$E->{cy}, $E->{cx}], [0,0], "to aa");
 }
 
+# --- 'A' appends at end-of-line and enters INSERT ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => ['abc'],
+        cx    => 0,
+        cy    => 0,
+        mode  => 'NORMAL',
+    );
+
+    RVI::handle_normal($E, 'A');
+    is($E->{mode}, 'INSERT', "A enters INSERT mode");
+    is($E->{cx}, 3, "A moves cursor to end of line");
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::insert_char($E, 'X');
+    is($E->{lines}[0], 'abcX', "insertion after A appends at EOL");
+}
+
 done_testing;
