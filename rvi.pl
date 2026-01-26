@@ -490,19 +490,71 @@ sub term_update_size {
     return;
 }
 
+# ---- Tab expander helpers (for editing Makefiles, etc.) ----
+sub _viscol_upto {
+    my ( $s, $upto, $tabstop ) = @_;
+    $tabstop ||= 8;
+    $upto = 0          if $upto < 0;
+    $upto = length($s) if $upto > length($s);
+
+    my $col = 0;
+    for ( my $i = 0 ; $i < $upto ; $i++ ) {
+        my $ch = substr( $s, $i, 1 );
+        if ( $ch eq "\t" ) {
+            my $n = $tabstop - ( $col % $tabstop );
+            $col += $n;
+        }
+        else {
+            $col++;
+        }
+    }
+    return $col;
+}
+
+sub _expand_tabs_for_display {
+    my ( $s, $tabstop, $max_cols ) = @_;
+    $tabstop ||= 8;
+
+    my $out = '';
+    my $col = 0;
+
+    for ( my $i = 0 ; $i < length($s) ; $i++ ) {
+        my $ch = substr( $s, $i, 1 );
+        if ( $ch eq "\t" ) {
+            my $n = $tabstop - ( $col % $tabstop );
+            last if defined($max_cols) && $col >= $max_cols;
+            if ( defined($max_cols) && $col + $n > $max_cols ) {
+                $n = $max_cols - $col;
+            }
+            $out .= ' ' x $n;
+            $col += $n;
+        }
+        else {
+            last if defined($max_cols) && $col >= $max_cols;
+            $out .= $ch;
+            $col++;
+        }
+        last if defined($max_cols) && $col >= $max_cols;
+    }
+
+    return $out;
+}
+
 # ---- Rendering (full redraw) ----
 # this is a test
 sub render {
     my ($E) = @_;
     term_update_size($E);
 
-    my $cols   = $E->{cols};
-    my $rows   = $E->{rows};
-    my $text_h = $rows - 1;
-    my $safe_cols = $cols > 1 ? ($cols - 1) : 1;   # avoid full-width prints
+    my $cols      = $E->{cols};
+    my $rows      = $E->{rows};
+    my $text_h    = $rows - 1;
+    my $safe_cols = $cols > 1 ? ( $cols - 1 ) : 1;    # avoid full-width prints
+
+    my $tabstop = 8;
 
     # Redraw in-place without emitting newlines (prevents scrollback spam)
-    print "\e[H";      # home (1,1)
+    print "\e[H";                                     # home (1,1)
 
     for ( my $sr = 0 ; $sr < $text_h ; $sr++ ) {
         my $i = $E->{top} + $sr;
@@ -513,9 +565,10 @@ sub render {
         else {
             my $line = $E->{lines}[$i];
             $out = substr( $line, 0, $safe_cols );
+            $out = _expand_tabs_for_display( $line, $tabstop, $safe_cols );
         }
-        my $r = $sr + 1;                # 1-based row
-        print "\e[${r};1H$out\e[K";      # write line, clear rest
+        my $r = $sr + 1;               # 1-based row
+        print "\e[${r};1H$out\e[K";    # write line, clear rest
     }
 
     # Status line at bottom row
@@ -525,9 +578,12 @@ sub render {
     my $crow = ( $E->{cy} - $E->{top} );
     $crow = 0           if $crow < 0;
     $crow = $text_h - 1 if $crow > $text_h - 1;
-    my $ccol = $E->{cx};
-    $ccol = 0         if $ccol < 0;
-    $ccol = $cols - 1 if $ccol > $cols - 1;
+    my $line = ( $E->{cy} <= $#{ $E->{lines} } ) ? $E->{lines}[ $E->{cy} ] : '';
+    my $ccol = _viscol_upto( $line, $E->{cx}, $tabstop );
+    $ccol = 0 if $ccol < 0;
+    my $max_vis = $safe_cols - 1;    # no horizontal scrolling
+    $max_vis = 0        if $max_vis < 0;
+    $ccol    = $max_vis if $ccol > $max_vis;
 
     my $r = $crow + 1;
     my $c = $ccol + 1;
@@ -777,6 +833,7 @@ sub handle_normal {
 
     # redraw
     if ( $key eq 'R' ) {
+
         # Force a clean redraw (useful if the terminal got visually corrupted).
         print "\e[2J\e[H";
         return;
@@ -794,12 +851,12 @@ sub handle_insert {
 
     if ( $key eq '<ESC>' ) { Viedit::Core::leave_insert($E); return; }
 
-# INSERT mode (add near top of handle_insert)
-if ( $key eq '<C-S>' ) {
-    my $ok = save_file($E);
-    set_status( $E, "written" ) if $ok;
-    return;
-}
+    # INSERT mode (add near top of handle_insert)
+    if ( $key eq '<C-S>' ) {
+        my $ok = save_file($E);
+        set_status( $E, "written" ) if $ok;
+        return;
+    }
 
     # allow arrows in insert as movement (nice & small)
     if ( $key eq '<LEFT>' )  { Viedit::Core::move_left($E);  return; }
