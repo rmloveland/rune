@@ -94,7 +94,44 @@ sub yank_region {
     $E->{yank_kind} = 'char';
     $E->{yank_text} = $out;
     $E->{has_yank}  = 1;
+    _clipboard_copy($out);
     return 1;
+}
+
+sub _clipboard_copy {
+    my ($text) = @_;
+    return if !defined($text);
+
+    my @cmd;
+    if ( $^O eq 'darwin' ) {
+        @cmd = ('pbcopy');
+    }
+    elsif ( $^O eq 'MSWin32' ) {
+        @cmd = ( 'cmd', '/c', 'clip' );
+    }
+    else {
+        # Linux/Unix best-effort
+        @cmd = ('wl-copy') if _have_prog('wl-copy');
+        @cmd = ( 'xclip', '-selection', 'clipboard' )
+          if !@cmd && _have_prog('xclip');
+        @cmd = ( 'xsel', '--clipboard', '--input' )
+          if !@cmd && _have_prog('xsel');
+        return if !@cmd;    # no clipboard tool found
+    }
+
+    open my $fh, '|-', @cmd or return;
+    print {$fh} $text;
+    close $fh;
+    return;
+}
+
+sub _have_prog {
+    my ($p) = @_;
+    for my $dir ( split /:/, ( $ENV{PATH} // '' ) ) {
+        my $path = "$dir/$p";
+        return 1 if -x $path;
+    }
+    return 0;
 }
 
 sub delete_region {
@@ -549,6 +586,7 @@ sub yank_line {
     my ($E) = @_;
     $E->{yank_line} = $E->{lines}[ $E->{cy} ];
     $E->{has_yank}  = 1;
+    _clipboard_copy( $E->{yank_line} );
     return;
 }
 
