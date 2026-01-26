@@ -204,4 +204,117 @@ sub inv_ok {
     ok( $E->{region_active}, "region still active after yank_region" );
 }
 
+# --- multi-level undo ---
+{
+    my $E = Viedit::Core::mk_state(lines => [''], cy => 0, cx => 0, mode => 'NORMAL');
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::insert_char($E, 'a');
+    is($E->{lines}[0], 'a', "after edit 1");
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::insert_char($E, 'b');
+    is($E->{lines}[0], 'ab', "after edit 2");
+
+    ok(Viedit::Core::undo_restore($E), "undo step 2");
+    is($E->{lines}[0], 'a', "back to step 1");
+
+    ok(Viedit::Core::undo_restore($E), "undo step 1");
+    is($E->{lines}[0], '', "back to original");
+
+    ok(!Viedit::Core::undo_restore($E), "no more undo");
+}
+
+# --- multi-level undo: deeper stack unwind ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [''],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Build 5 undo points, each adds one char
+    for my $ch (qw/a b c d e/) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::insert_char($E, $ch);
+    }
+    is($E->{lines}[0], 'abcde', "built up abcde");
+
+    # Unwind fully
+    ok(Viedit::Core::undo_restore($E), "undo 1"); is($E->{lines}[0], 'abcd', "after undo 1");
+    ok(Viedit::Core::undo_restore($E), "undo 2"); is($E->{lines}[0], 'abc',  "after undo 2");
+    ok(Viedit::Core::undo_restore($E), "undo 3"); is($E->{lines}[0], 'ab',   "after undo 3");
+    ok(Viedit::Core::undo_restore($E), "undo 4"); is($E->{lines}[0], 'a',    "after undo 4");
+    ok(Viedit::Core::undo_restore($E), "undo 5"); is($E->{lines}[0], '',     "after undo 5");
+
+    ok(!Viedit::Core::undo_restore($E), "no more undo at bottom");
+}
+
+# --- multi-level undo: cursor + multi-line restoration ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'one', 'two', 'three' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Step 1: move cursor and delete a char
+    $E->{cy} = 1; $E->{cx} = 1; Viedit::Core::clamp_cursor($E);
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_char_under($E);   # "two" -> "to"
+    is_deeply([$E->{lines}[1], $E->{cy}, $E->{cx}], ['to', 1, 1], "after step 1");
+
+    # Step 2: delete line 0
+    $E->{cy} = 0; $E->{cx} = 0; Viedit::Core::clamp_cursor($E);
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_line($E);   # remove "one"
+    is_deeply($E->{lines}, ['to','three'], "after step 2");
+
+    # Step 3: paste below (linewise) twice to grow buffer
+    $E->{cy} = 0; $E->{cx} = 0; Viedit::Core::clamp_cursor($E);
+    Viedit::Core::undo_save($E);
+    Viedit::Core::paste_lines_below($E, 2);
+    ok(@{$E->{lines}} >= 2, "after step 3 buffer grew");
+
+    # Undo step 3
+    ok(Viedit::Core::undo_restore($E), "undo step 3");
+    is_deeply($E->{lines}, ['to','three'], "restored after undo 3");
+
+    # Undo step 2
+    ok(Viedit::Core::undo_restore($E), "undo step 2");
+    is_deeply($E->{lines}, ['one','to','three'], "restored after undo 2");
+    is_deeply([$E->{cy}, $E->{cx}], [0,0], "cursor restored to step-2 snapshot");
+
+    # Undo step 1
+    ok(Viedit::Core::undo_restore($E), "undo step 1");
+    is_deeply($E->{lines}, ['one','two','three'], "restored original lines");
+    is_deeply([$E->{cy}, $E->{cx}], [1,1], "cursor restored to step-1 snapshot");
+}
+
+# --- undo coalescing: insert burst is one undo step ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [''],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'INSERT',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::insert_char($E, 'a');
+    Viedit::Core::undo_save($E);           # should be ignored (still in burst)
+    Viedit::Core::insert_char($E, 'b');
+    Viedit::Core::undo_save($E);           # ignored
+    Viedit::Core::insert_char($E, 'c');
+
+    is($E->{lines}[0], 'abc', "typed abc in one insert burst");
+
+    ok(Viedit::Core::undo_restore($E), "undo restores burst");
+    is($E->{lines}[0], '', "burst undone in one step");
+
+    ok(!Viedit::Core::undo_restore($E), "no extra undo entries from burst");
+}
+
 done_testing;

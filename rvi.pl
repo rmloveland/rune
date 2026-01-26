@@ -31,6 +31,8 @@ sub mk_state {
         last_search  => '',
         has_search   => 0,
         jumpstack    => [],
+        undo_stack   => [],
+        undo_max     => 200,
         rows         => $opt{rows} // 24,
         cols         => $opt{cols} // 80,
         undo         => undef,
@@ -204,21 +206,28 @@ sub ensure_cursor_visible {
 # ---- Undo (single-level, insert burst) ----
 sub undo_take {
     my ($E) = @_;
-    $E->{undo} = {
+    my $st  = $E->{undo_stack} ||= [];
+
+    push @$st,
+      {
         lines  => [ @{ $E->{lines} } ],
         cx     => $E->{cx},
         cy     => $E->{cy},
         top    => $E->{top},
         want_x => $E->{want_x},
         dirty  => $E->{dirty},
-    };
+      };
+
+    my $max = $E->{undo_max} // 200;
+    shift @$st while @$st > $max;
     return;
 }
 
 sub undo_save {
     my ($E) = @_;
+
     if ( $E->{mode} eq 'INSERT' ) {
-        return if $E->{insert_burst};
+        return if $E->{insert_burst};    # coalesce insert session
         undo_take($E);
         $E->{insert_burst} = 1;
     }
@@ -230,8 +239,11 @@ sub undo_save {
 
 sub undo_restore {
     my ($E) = @_;
-    return 0 if !$E->{undo};
-    my $U = $E->{undo};
+    my $st  = $E->{undo_stack} ||= [];
+    return 0 if !@$st;
+
+    my $U = pop @$st;
+
     $E->{lines}  = [ @{ $U->{lines} } ];
     $E->{cx}     = $U->{cx};
     $E->{cy}     = $U->{cy};
@@ -241,7 +253,6 @@ sub undo_restore {
 
     $E->{mode}         = 'NORMAL';
     $E->{pending}      = undef;
-    $E->{undo}         = undef;
     $E->{insert_burst} = 0;
 
     clamp_cursor($E);
