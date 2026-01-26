@@ -165,6 +165,110 @@ sub undo_restore {
 }
 
 # ---- Movement ----
+sub _is_word_ch {
+    my ($ch) = @_;
+    return 0 if !defined $ch || $ch eq '';
+    return $ch =~ /\w/ ? 1 : 0;
+}
+
+sub move_word_fwd {
+    my ($E)   = @_;
+    my $lines = $E->{lines};
+    my $y     = $E->{cy};
+    my $x     = $E->{cx};
+
+    while (1) {
+        my $line = $lines->[$y] // '';
+        my $len  = length($line);
+
+        # If at/after EOL, go to next line
+        if ( $x >= $len ) {
+            return 0 if $y >= $#$lines;
+            $y++;
+            $x = 0;
+            next;
+        }
+
+        # If currently on a word char, skip to end of this word
+        while ( $x < $len && _is_word_ch( substr( $line, $x, 1 ) ) ) {
+            $x++;
+        }
+
+        # Skip non-word chars to start of next word
+        while (1) {
+            if ( $x >= $len ) { last; }
+            my $ch = substr( $line, $x, 1 );
+            last if _is_word_ch($ch);
+            $x++;
+        }
+
+        if ( $x < $len ) {
+            $E->{cy}     = $y;
+            $E->{cx}     = $x;
+            $E->{want_x} = $x;
+            ensure_cursor_visible($E);
+            return 1;
+        }
+
+        # No word found on this line; go next
+        return 0 if $y >= $#$lines;
+        $y++;
+        $x = 0;
+    }
+}
+
+sub move_word_back {
+    my ($E)   = @_;
+    my $lines = $E->{lines};
+    my $y     = $E->{cy};
+    my $x     = $E->{cx};
+
+    while (1) {
+        my $line = $lines->[$y] // '';
+        my $len  = length($line);
+
+        # If at BOL, go to previous line end
+        if ( $x <= 0 ) {
+            return 0 if $y <= 0;
+            $y--;
+            $line = $lines->[$y] // '';
+            $x    = length($line);
+            next;
+        }
+
+        # Step left once to avoid sticking at current word start
+        $x--;
+
+        # Skip non-word chars backward
+        while ( $x >= 0 && !_is_word_ch( substr( $line, $x, 1 ) ) ) {
+            $x--;
+        }
+
+        # Now skip word chars backward to find the start
+        while ( $x >= 0 && _is_word_ch( substr( $line, $x, 1 ) ) ) {
+            $x--;
+        }
+
+        my $start = $x + 1;
+        if (   $start >= 0
+            && $start < $len
+            && _is_word_ch( substr( $line, $start, 1 ) ) )
+        {
+            $E->{cy}     = $y;
+            $E->{cx}     = $start;
+            $E->{want_x} = $start;
+            ensure_cursor_visible($E);
+            return 1;
+        }
+
+        # No word on this line; go previous
+        return 0 if $y <= 0;
+        $y--;
+        $line = $lines->[$y] // '';
+        $x    = length($line);
+    }
+}
+
 sub move_left {
     my ($E) = @_;
     if ( $E->{cx} > 0 ) {
@@ -823,6 +927,8 @@ sub handle_normal {
     }
 
     # movement (also allow arrows)
+    if ( $key eq 'w' ) { Viedit::Core::move_word_fwd($E);  return; }
+    if ( $key eq 'b' ) { Viedit::Core::move_word_back($E); return; }
     if ( $key eq 'h' || $key eq '<LEFT>' ) {
         Viedit::Core::move_left($E);
         return;

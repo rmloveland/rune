@@ -88,4 +88,23 @@ sub inv_ok {
     is_deeply([$E->{cy}, $E->{cx}], [0,0], "wrapped to first match");
 }
 
+# --- word motions w/b ---
+{
+    my $E = Viedit::Core::mk_state(lines => ['aa  bb_cc  dd'], cy => 0, cx => 0);
+    ok(Viedit::Core::move_word_fwd($E), "w moves");
+    is_deeply([$E->{cy}, $E->{cx}], [0,4], "to bb_cc");
+    ok(Viedit::Core::move_word_fwd($E), "w moves again");
+    is_deeply([$E->{cy}, $E->{cx}], [0,11], "to dd");
+    ok(Viedit::Core::move_word_back($E), "b moves back");
+    is_deeply([$E->{cy}, $E->{cx}], [0,4], "back to bb_cc");
+}
+
+{
+    my $E = Viedit::Core::mk_state(lines => ['aa', '  bb'], cy => 0, cx => 1);
+    ok(Viedit::Core::move_word_fwd($E), "w crosses line");
+    is_deeply([$E->{cy}, $E->{cx}], [1,2], "to bb");
+    ok(Viedit::Core::move_word_back($E), "b crosses line back");
+    is_deeply([$E->{cy}, $E->{cx}], [0,0], "to aa");
+}
+
 done_testing;
