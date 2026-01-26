@@ -501,7 +501,8 @@ sub render {
     my $text_h = $rows - 1;
     my $safe_cols = $cols > 1 ? ($cols - 1) : 1;   # avoid full-width prints
 
-    print "\e[2J\e[H";    # clear + home
+    # Redraw in-place without emitting newlines (prevents scrollback spam)
+    print "\e[H";      # home (1,1)
 
     for ( my $sr = 0 ; $sr < $text_h ; $sr++ ) {
         my $i = $E->{top} + $sr;
@@ -513,10 +514,12 @@ sub render {
             my $line = $E->{lines}[$i];
             $out = substr( $line, 0, $safe_cols );
         }
-        print $out;
-        print "\e[K\n";
+        my $r = $sr + 1;                # 1-based row
+        print "\e[${r};1H$out\e[K";      # write line, clear rest
     }
 
+    # Status line at bottom row
+    print "\e[${rows};1H";
     render_status($E);
 
     my $crow = ( $E->{cy} - $E->{top} );
