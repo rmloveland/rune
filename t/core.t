@@ -317,4 +317,36 @@ sub inv_ok {
     ok(!Viedit::Core::undo_restore($E), "no extra undo entries from burst");
 }
 
+# --- mark 'm' pushes jumpstack (for C-x C-x region anchor) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines  => [ 'aaa', 'bbb', 'ccc' ],
+        cy     => 1,
+        cx     => 2,
+        top    => 0,
+        want_x => 2,
+        mode   => 'NORMAL',
+    );
+
+    # Ensure clean start
+    $E->{jumpstack} = [];
+    $E->{last_jump} = undef;
+
+    RVI::handle_normal( $E, 'm' );
+
+    is( scalar @{ $E->{jumpstack} }, 1, "m pushes one entry onto jumpstack" );
+    is_deeply(
+        $E->{jumpstack}[0],
+        { cy => 1, cx => 2, top => 0, want_x => 2 },
+        "jumpstack entry matches current position"
+    );
+    is_deeply(
+        $E->{last_jump},
+        { cy => 1, cx => 2 },
+        "last_jump set to current position"
+    );
+
+    is_deeply( [ $E->{cy}, $E->{cx} ], [ 1, 2 ], "cursor unchanged by mark" );
+}
+
 done_testing;

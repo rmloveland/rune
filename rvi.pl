@@ -1223,6 +1223,12 @@ sub handle_normal {
         return;
     }
 
+    # set mark
+    if ( $key eq 'm' ) {
+        Viedit::Core::push_jump($E);
+        return;
+    }
+
     # search
     if ( $key eq '/' ) {
         Viedit::Core::push_jump($E);
