@@ -30,6 +30,7 @@ sub mk_state {
         has_yank     => 0,
         last_search  => '',
         has_search   => 0,
+        jumpstack    => [],
         rows         => $opt{rows} // 24,
         cols         => $opt{cols} // 80,
         undo         => undef,
@@ -40,6 +41,43 @@ sub mk_state {
     clamp_cursor($E);
     $E->{want_x} = $E->{cx} if !defined $E->{want_x};
     return $E;
+}
+
+sub push_jump {
+    my ($E) = @_;
+    my $st  = $E->{jumpstack} ||= [];
+
+    # Dedup: don't push identical consecutive locations
+    if (@$st) {
+        my $t = $st->[-1];
+        return if $t->{cy} == $E->{cy} && $t->{cx} == $E->{cx};
+    }
+
+    push @$st,
+      {
+        cy     => $E->{cy},
+        cx     => $E->{cx},
+        top    => $E->{top},
+        want_x => $E->{want_x}
+      };
+    shift @$st while @$st > 100;    # cap to something small
+    return;
+}
+
+sub jump_back {
+    my ($E) = @_;
+    my $st  = $E->{jumpstack} ||= [];
+    return 0 if !@$st;
+
+    my $t = pop @$st;
+    $E->{cy}     = $t->{cy};
+    $E->{cx}     = $t->{cx};
+    $E->{top}    = $t->{top};
+    $E->{want_x} = $t->{want_x};
+
+    clamp_cursor($E);
+    ensure_cursor_visible($E);
+    return 1;
 }
 
 sub _line_len { my ($E) = @_; return length( $E->{lines}[ $E->{cy} ] ); }
@@ -684,6 +722,7 @@ sub read_key {
     my $o = ord($ch);
     if ( $o < 32 ) {
         return '<C-S>' if $o == 19;    # ^S
+        return '<C-O>' if $o == 15;    # ^O
         return '<C-Q>' if $o == 17;    # ^Q
         return '<C-F>' if $o == 6;     # ^F
         return '<C-B>' if $o == 2;     # ^B
@@ -736,6 +775,7 @@ sub handle_normal {
         }
         elsif ( $p eq 'g' ) {
             if ( $key eq 'g' ) {
+                Viedit::Core::push_jump($E);
                 Viedit::Core::goto_bof($E);
             }
             else {
@@ -763,11 +803,19 @@ sub handle_normal {
     if ( $key eq '$' )                   { Viedit::Core::move_eol($E); return; }
     if ( $key eq 'G' )                   { Viedit::Core::goto_eof($E); return; }
     if ( $key eq '<PGDN>' || $key eq '<C-F>' || $key eq ' ' ) {
+        Viedit::Core::push_jump($E);
         Viedit::Core::page_down($E);
         return;
     }
     if ( $key eq '<PGUP>' || $key eq '<C-B>' || $key eq '<BS>' ) {
         Viedit::Core::page_up($E);
+        return;
+    }
+
+    # jumpstack
+    if ( $key eq '<C-O>' ) {
+        my $ok = Viedit::Core::jump_back($E);
+        set_status( $E, "no older position" ) if !$ok;
         return;
     }
 
@@ -811,12 +859,17 @@ sub handle_normal {
     }
 
     # search
-    if ( $key eq '/' ) { do_search_prompt($E); return; }
+    if ( $key eq '/' ) {
+        Viedit::Core::push_jump($E);
+        do_search_prompt($E);
+        return;
+    }
     if ( $key eq 'n' ) {
         if ( !$E->{has_search} ) {
             set_status( $E, "no previous search" );
             return;
         }
+        Viedit::Core::push_jump($E);
         my $ok = Viedit::Core::search_next($E);
         set_status( $E, "not found" ) if !$ok;
         return;
