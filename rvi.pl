@@ -2,9 +2,9 @@
 use strict;
 use warnings;
 
-# ----------------------------
+# ============================
 # Core (unit-testable) section
-# ----------------------------
+# ============================
 package Viedit::Core;
 use strict;
 use warnings;
@@ -15,60 +15,65 @@ sub mk_state {
     $lines = [''] if !@$lines;
 
     my $E = {
-        lines       => [@$lines],
-        cx          => $opt{cx} // 0,
-        cy          => $opt{cy} // 0,
-        top         => $opt{top} // 0,
-        want_x      => $opt{want_x} // ($opt{cx} // 0),
-        mode        => $opt{mode} // 'NORMAL',
-        pending     => undef,
-        filename    => $opt{filename} // '',
-        dirty       => $opt{dirty} // 0,
-        status_msg  => '',
-        yank_line   => '',
-        has_yank    => 0,
-        last_search => '',
-        has_search  => 0,
-        rows        => $opt{rows} // 24,
-        cols        => $opt{cols} // 80,
-        undo        => undef,
+        lines        => [@$lines],
+        cx           => $opt{cx}  // 0,
+        cy           => $opt{cy}  // 0,
+        top          => $opt{top} // 0,
+        want_x       => $opt{want_x},             # filled below if undef
+        mode         => $opt{mode} // 'NORMAL',
+        pending      => undef,
+        filename     => $opt{filename} // '',
+        dirty        => $opt{dirty}    // 0,
+        status_msg   => '',
+        status_until => 0,
+        yank_line    => '',
+        has_yank     => 0,
+        last_search  => '',
+        has_search   => 0,
+        rows         => $opt{rows} // 24,
+        cols         => $opt{cols} // 80,
+        undo         => undef,
         insert_burst => 0,
-        quit        => 0,
+        quit         => 0,
     };
 
     clamp_cursor($E);
-    $E->{want_x} = $E->{cx} if !defined $opt{want_x};
+    $E->{want_x} = $E->{cx} if !defined $E->{want_x};
     return $E;
 }
 
-sub _line_len { my ($E) = @_; return length($E->{lines}[ $E->{cy} ]); }
+sub _line_len { my ($E) = @_; return length( $E->{lines}[ $E->{cy} ] ); }
 
 sub clamp_cursor {
     my ($E) = @_;
     $E->{cy} = 0 if $E->{cy} < 0;
-    my $maxy = @{$E->{lines}} - 1;
+    my $maxy = @{ $E->{lines} } - 1;
     $E->{cy} = $maxy if $E->{cy} > $maxy;
+
     $E->{cx} = 0 if $E->{cx} < 0;
-    my $len = length($E->{lines}[ $E->{cy} ]);
+    my $len = length( $E->{lines}[ $E->{cy} ] );
     $E->{cx} = $len if $E->{cx} > $len;
+
     $E->{top} = 0 if $E->{top} < 0;
     return;
 }
 
 sub ensure_cursor_visible {
     my ($E) = @_;
-    my $text_h = ($E->{rows} // 24) - 1;
+    my $text_h = ( $E->{rows} // 24 ) - 1;
     $text_h = 1 if $text_h < 1;
 
-    if ($E->{cy} < $E->{top}) {
+    if ( $E->{cy} < $E->{top} ) {
         $E->{top} = $E->{cy};
-    } elsif ($E->{cy} >= $E->{top} + $text_h) {
+    }
+    elsif ( $E->{cy} >= $E->{top} + $text_h ) {
         $E->{top} = $E->{cy} - $text_h + 1;
     }
 
-    my $max_top = @{$E->{lines}} - $text_h;
+    my $max_top = @{ $E->{lines} } - $text_h;
     $max_top = 0 if $max_top < 0;
-    $E->{top} = 0 if $E->{top} < 0;
+
+    $E->{top} = 0        if $E->{top} < 0;
     $E->{top} = $max_top if $E->{top} > $max_top;
     return;
 }
@@ -77,7 +82,7 @@ sub ensure_cursor_visible {
 sub undo_take {
     my ($E) = @_;
     $E->{undo} = {
-        lines  => [ @{$E->{lines}} ],
+        lines  => [ @{ $E->{lines} } ],
         cx     => $E->{cx},
         cy     => $E->{cy},
         top    => $E->{top},
@@ -89,11 +94,12 @@ sub undo_take {
 
 sub undo_save {
     my ($E) = @_;
-    if ($E->{mode} eq 'INSERT') {
+    if ( $E->{mode} eq 'INSERT' ) {
         return if $E->{insert_burst};
         undo_take($E);
         $E->{insert_burst} = 1;
-    } else {
+    }
+    else {
         undo_take($E);
     }
     return;
@@ -103,16 +109,18 @@ sub undo_restore {
     my ($E) = @_;
     return 0 if !$E->{undo};
     my $U = $E->{undo};
-    $E->{lines}  = [ @{$U->{lines}} ];
+    $E->{lines}  = [ @{ $U->{lines} } ];
     $E->{cx}     = $U->{cx};
     $E->{cy}     = $U->{cy};
     $E->{top}    = $U->{top};
     $E->{want_x} = $U->{want_x};
     $E->{dirty}  = $U->{dirty};
-    $E->{mode}   = 'NORMAL';
-    $E->{pending} = undef;
-    $E->{undo}   = undef;
+
+    $E->{mode}         = 'NORMAL';
+    $E->{pending}      = undef;
+    $E->{undo}         = undef;
     $E->{insert_burst} = 0;
+
     clamp_cursor($E);
     ensure_cursor_visible($E);
     return 1;
@@ -121,11 +129,12 @@ sub undo_restore {
 # ---- Movement ----
 sub move_left {
     my ($E) = @_;
-    if ($E->{cx} > 0) {
+    if ( $E->{cx} > 0 ) {
         $E->{cx}--;
-    } elsif ($E->{cy} > 0) {
+    }
+    elsif ( $E->{cy} > 0 ) {
         $E->{cy}--;
-        $E->{cx} = length($E->{lines}[ $E->{cy} ]);
+        $E->{cx} = length( $E->{lines}[ $E->{cy} ] );
     }
     $E->{want_x} = $E->{cx};
     return;
@@ -134,9 +143,10 @@ sub move_left {
 sub move_right {
     my ($E) = @_;
     my $len = _line_len($E);
-    if ($E->{cx} < $len) {
+    if ( $E->{cx} < $len ) {
         $E->{cx}++;
-    } elsif ($E->{cy} < @{$E->{lines}} - 1) {
+    }
+    elsif ( $E->{cy} < @{ $E->{lines} } - 1 ) {
         $E->{cy}++;
         $E->{cx} = 0;
     }
@@ -150,43 +160,79 @@ sub move_up {
     $E->{cy}--;
     my $len = _line_len($E);
     my $wx  = $E->{want_x} // $E->{cx};
-    $E->{cx} = ($wx < $len) ? $wx : $len;
+    $E->{cx} = ( $wx < $len ) ? $wx : $len;
     return;
 }
 
 sub move_down {
     my ($E) = @_;
-    return if $E->{cy} >= @{$E->{lines}} - 1;
+    return if $E->{cy} >= @{ $E->{lines} } - 1;
     $E->{cy}++;
     my $len = _line_len($E);
     my $wx  = $E->{want_x} // $E->{cx};
-    $E->{cx} = ($wx < $len) ? $wx : $len;
+    $E->{cx} = ( $wx < $len ) ? $wx : $len;
     return;
 }
 
-sub move_bol { my ($E)=@_; $E->{cx}=0; $E->{want_x}=0; return; }
-sub move_eol { my ($E)=@_; $E->{cx}=_line_len($E); $E->{want_x}=$E->{cx}; return; }
+sub move_bol { my ($E) = @_; $E->{cx} = 0; $E->{want_x} = 0; return; }
+
+sub move_eol {
+    my ($E) = @_;
+    $E->{cx}     = _line_len($E);
+    $E->{want_x} = $E->{cx};
+    return;
+}
 
 sub goto_bof {
-    my ($E)=@_;
-    $E->{cy}=0; $E->{cx}=0; $E->{want_x}=0; $E->{top}=0;
+    my ($E) = @_;
+    $E->{cy}     = 0;
+    $E->{cx}     = 0;
+    $E->{want_x} = 0;
+    $E->{top}    = 0;
     return;
 }
 
 sub goto_eof {
-    my ($E)=@_;
-    $E->{cy} = @{$E->{lines}} - 1;
-    $E->{cx} = 0;
+    my ($E) = @_;
+    $E->{cy}     = @{ $E->{lines} } - 1;
+    $E->{cx}     = 0;
     $E->{want_x} = 0;
+    return;
+}
+
+sub page_down {
+    my ($E) = @_;
+    my $h = ( $E->{rows} // 24 ) - 1;
+    $h = 1 if $h < 1;
+    $E->{cy} += $h;
+    my $maxy = @{ $E->{lines} } - 1;
+    $E->{cy} = $maxy if $E->{cy} > $maxy;
+    my $len = _line_len($E);
+    my $wx  = $E->{want_x} // $E->{cx};
+    $E->{cx} = ( $wx < $len ) ? $wx : $len;
+    ensure_cursor_visible($E);
+    return;
+}
+
+sub page_up {
+    my ($E) = @_;
+    my $h = ( $E->{rows} // 24 ) - 1;
+    $h = 1 if $h < 1;
+    $E->{cy} -= $h;
+    $E->{cy} = 0 if $E->{cy} < 0;
+    my $len = _line_len($E);
+    my $wx  = $E->{want_x} // $E->{cx};
+    $E->{cx} = ( $wx < $len ) ? $wx : $len;
+    ensure_cursor_visible($E);
     return;
 }
 
 # ---- Insert/Editing primitives ----
 sub enter_insert {
-    my ($E, $where) = @_;
-    $E->{pending} = undef;
+    my ( $E, $where ) = @_;
+    $E->{pending}      = undef;
     $E->{insert_burst} = 0;
-    if (($where // '') eq 'after') {
+    if ( ( $where // '' ) eq 'after' ) {
         my $len = _line_len($E);
         $E->{cx}++ if $E->{cx} < $len;
     }
@@ -196,34 +242,34 @@ sub enter_insert {
 
 sub leave_insert {
     my ($E) = @_;
-    $E->{mode} = 'NORMAL';
-    $E->{pending} = undef;
+    $E->{mode}         = 'NORMAL';
+    $E->{pending}      = undef;
     $E->{insert_burst} = 0;
     return;
 }
 
 sub insert_char {
-    my ($E, $ch) = @_;
+    my ( $E, $ch ) = @_;
     my $line = $E->{lines}[ $E->{cy} ];
-    substr($line, $E->{cx}, 0) = $ch;
+    substr( $line, $E->{cx}, 0 ) = $ch;
     $E->{lines}[ $E->{cy} ] = $line;
     $E->{cx}++;
     $E->{want_x} = $E->{cx};
-    $E->{dirty} = 1;
+    $E->{dirty}  = 1;
     return;
 }
 
 sub insert_newline {
-    my ($E) = @_;
-    my $line = $E->{lines}[ $E->{cy} ];
-    my $left  = substr($line, 0, $E->{cx});
-    my $right = substr($line, $E->{cx});
+    my ($E)   = @_;
+    my $line  = $E->{lines}[ $E->{cy} ];
+    my $left  = substr( $line, 0, $E->{cx} );
+    my $right = substr( $line, $E->{cx} );
     $E->{lines}[ $E->{cy} ] = $left;
-    splice @{$E->{lines}}, $E->{cy} + 1, 0, $right;
+    splice @{ $E->{lines} }, $E->{cy} + 1, 0, $right;
     $E->{cy}++;
-    $E->{cx} = 0;
+    $E->{cx}     = 0;
     $E->{want_x} = 0;
-    $E->{dirty} = 1;
+    $E->{dirty}  = 1;
     return;
 }
 
@@ -231,22 +277,23 @@ sub backspace {
     my ($E) = @_;
     return if $E->{cy} == 0 && $E->{cx} == 0;
 
-    if ($E->{cx} > 0) {
+    if ( $E->{cx} > 0 ) {
         my $line = $E->{lines}[ $E->{cy} ];
-        substr($line, $E->{cx}-1, 1) = '';
+        substr( $line, $E->{cx} - 1, 1 ) = '';
         $E->{lines}[ $E->{cy} ] = $line;
         $E->{cx}--;
-    } else {
-        my $prev = $E->{lines}[ $E->{cy} - 1 ];
-        my $cur  = $E->{lines}[ $E->{cy} ];
+    }
+    else {
+        my $prev     = $E->{lines}[ $E->{cy} - 1 ];
+        my $cur      = $E->{lines}[ $E->{cy} ];
         my $prev_len = length($prev);
         $E->{lines}[ $E->{cy} - 1 ] = $prev . $cur;
-        splice @{$E->{lines}}, $E->{cy}, 1;
+        splice @{ $E->{lines} }, $E->{cy}, 1;
         $E->{cy}--;
         $E->{cx} = $prev_len;
     }
     $E->{want_x} = $E->{cx};
-    $E->{dirty} = 1;
+    $E->{dirty}  = 1;
     return;
 }
 
@@ -254,7 +301,7 @@ sub delete_char_under {
     my ($E) = @_;
     my $line = $E->{lines}[ $E->{cy} ];
     return 0 if $E->{cx} >= length($line);
-    substr($line, $E->{cx}, 1) = '';
+    substr( $line, $E->{cx}, 1 ) = '';
     $E->{lines}[ $E->{cy} ] = $line;
     $E->{dirty} = 1;
     return 1;
@@ -270,73 +317,80 @@ sub yank_line {
 sub delete_line {
     my ($E) = @_;
     yank_line($E);
-    splice @{$E->{lines}}, $E->{cy}, 1;
+    splice @{ $E->{lines} }, $E->{cy}, 1;
 
-    if (!@{$E->{lines}}) {
+    if ( !@{ $E->{lines} } ) {
         $E->{lines} = [''];
-        $E->{cy}=0; $E->{cx}=0;
-    } else {
-        $E->{cy} = @{$E->{lines}} - 1 if $E->{cy} > @{$E->{lines}} - 1;
+        $E->{cy}    = 0;
+        $E->{cx}    = 0;
+    }
+    else {
+        $E->{cy} = @{ $E->{lines} } - 1 if $E->{cy} > @{ $E->{lines} } - 1;
         my $len = _line_len($E);
         $E->{cx} = $len if $E->{cx} > $len;
     }
     $E->{want_x} = $E->{cx};
-    $E->{dirty} = 1;
+    $E->{dirty}  = 1;
     return;
 }
 
 sub paste_line_below {
     my ($E) = @_;
     return 0 if !$E->{has_yank};
-    splice @{$E->{lines}}, $E->{cy} + 1, 0, $E->{yank_line};
+    splice @{ $E->{lines} }, $E->{cy} + 1, 0, $E->{yank_line};
     $E->{cy}++;
-    $E->{cx}=0;
-    $E->{want_x}=0;
-    $E->{dirty}=1;
+    $E->{cx}     = 0;
+    $E->{want_x} = 0;
+    $E->{dirty}  = 1;
     return 1;
 }
 
 sub open_line_below {
-    my ($E)=@_;
-    splice @{$E->{lines}}, $E->{cy}+1, 0, '';
-    $E->{cy}++; $E->{cx}=0; $E->{want_x}=0;
-    $E->{dirty}=1;
-    enter_insert($E,'before');
+    my ($E) = @_;
+    splice @{ $E->{lines} }, $E->{cy} + 1, 0, '';
+    $E->{cy}++;
+    $E->{cx}     = 0;
+    $E->{want_x} = 0;
+    $E->{dirty}  = 1;
+    enter_insert( $E, 'before' );
     return;
 }
 
 sub open_line_above {
-    my ($E)=@_;
-    splice @{$E->{lines}}, $E->{cy}, 0, '';
-    $E->{cx}=0; $E->{want_x}=0;
-    $E->{dirty}=1;
-    enter_insert($E,'before');
+    my ($E) = @_;
+    splice @{ $E->{lines} }, $E->{cy}, 0, '';
+    $E->{cx}     = 0;
+    $E->{want_x} = 0;
+    $E->{dirty}  = 1;
+    enter_insert( $E, 'before' );
     return;
 }
 
 # ---- Search (literal, no wrap) ----
 sub search_from {
-    my ($E, $pat, %opt) = @_;
+    my ( $E, $pat, %opt ) = @_;
     return 0 if !defined($pat) || $pat eq '';
 
     my $start_after = $opt{start_after_cursor} // 1;
 
     my $cy = $E->{cy};
-    my $cx = $E->{cx} + ($start_after ? 1 : 0);
+    my $cx = $E->{cx} + ( $start_after ? 1 : 0 );
 
-    # current line from cx
     my $line = $E->{lines}[$cy];
-    my $pos = index($line, $pat, $cx);
-    if ($pos >= 0) {
-        $E->{cy} = $cy; $E->{cx} = $pos; $E->{want_x} = $pos;
+    my $pos  = index( $line, $pat, $cx );
+    if ( $pos >= 0 ) {
+        $E->{cy}     = $cy;
+        $E->{cx}     = $pos;
+        $E->{want_x} = $pos;
         return 1;
     }
 
-    # subsequent lines
-    for (my $i = $cy + 1; $i < @{$E->{lines}}; $i++) {
-        my $p = index($E->{lines}[$i], $pat, 0);
-        if ($p >= 0) {
-            $E->{cy} = $i; $E->{cx} = $p; $E->{want_x} = $p;
+    for ( my $i = $cy + 1 ; $i < @{ $E->{lines} } ; $i++ ) {
+        my $p = index( $E->{lines}[$i], $pat, 0 );
+        if ( $p >= 0 ) {
+            $E->{cy}     = $i;
+            $E->{cx}     = $p;
+            $E->{want_x} = $p;
             return 1;
         }
     }
@@ -344,7 +398,7 @@ sub search_from {
 }
 
 sub set_last_search {
-    my ($E, $pat) = @_;
+    my ( $E, $pat ) = @_;
     $E->{last_search} = $pat;
     $E->{has_search}  = 1;
     return;
@@ -353,24 +407,518 @@ sub set_last_search {
 sub search_next {
     my ($E) = @_;
     return 0 if !$E->{has_search};
-    return search_from($E, $E->{last_search}, start_after_cursor => 1);
+    return search_from( $E, $E->{last_search}, start_after_cursor => 1 );
 }
 
-# ----------------------------
-# App/UI section (not unit-tested)
-# ----------------------------
-package Viedit::App;
+# ============================
+# App/UI section (RVI)
+# ============================
+package RVI;
 use strict;
 use warnings;
-
-# UI code goes here: raw mode, key decoding, full redraw render, prompt, save/load, dispatch.
+use Term::ReadKey qw(ReadMode ReadKey GetTerminalSize);
+use Time::HiRes   qw(time);
 
 sub main {
-    my (@argv) = @_;
-    # placeholder so tests can load file
-    print "UI not implemented yet\n" unless caller;
+    my ($filename) = @_;
+    $filename //= '';
+
+    my $lines = load_file($filename);
+    my $E     = Viedit::Core::mk_state(
+        lines    => $lines,
+        filename => $filename,
+    );
+
+    term_enter_raw();
+    my $ok = eval {
+        event_loop($E);
+        1;
+    };
+    my $err = $@;
+
+    term_leave_raw();
+    die $err if !$ok;
     return 0;
 }
 
+sub event_loop {
+    my ($E) = @_;
+    term_update_size($E);
+    Viedit::Core::ensure_cursor_visible($E);
+
+    while ( !$E->{quit} ) {
+        maybe_clear_status($E);
+        render($E);
+
+        my $key = read_key();
+        dispatch_key( $E, $key );
+
+        Viedit::Core::clamp_cursor($E);
+        Viedit::Core::ensure_cursor_visible($E);
+    }
+    return;
+}
+
+# ---- Terminal mode ----
+sub term_enter_raw {
+    ReadMode('raw');
+    print "\e[?25h";      # ensure cursor visible
+    print "\e[2J\e[H";    # clear + home
+    $| = 1;
+    return;
+}
+
+sub term_leave_raw {
+    print "\e[0m";
+    print "\e[?25h";      # show cursor
+    print "\e[2J\e[H";    # clear
+    ReadMode('restore');
+    return;
+}
+
+sub term_update_size {
+    my ($E) = @_;
+    my ( $cols, $rows ) = GetTerminalSize();
+    $cols ||= 80;
+    $rows ||= 24;
+    $rows      = 2  if $rows < 2;
+    $cols      = 20 if $cols < 20;
+    $E->{cols} = $cols;
+    $E->{rows} = $rows;
+    return;
+}
+
+# ---- Rendering (full redraw) ----
+# this is a test
+sub render {
+    my ($E) = @_;
+    term_update_size($E);
+
+    my $cols   = $E->{cols};
+    my $rows   = $E->{rows};
+    my $text_h = $rows - 1;
+
+    print "\e[2J\e[H";    # clear + home
+
+    for ( my $sr = 0 ; $sr < $text_h ; $sr++ ) {
+        my $i = $E->{top} + $sr;
+        my $out;
+        if ( $i > $#{ $E->{lines} } ) {
+            $out = "~";
+        }
+        else {
+            my $line = $E->{lines}[$i];
+            $out = substr( $line, 0, $cols );
+        }
+        print $out;
+        print "\e[K\n";
+    }
+
+    render_status($E);
+
+    my $crow = ( $E->{cy} - $E->{top} );
+    $crow = 0           if $crow < 0;
+    $crow = $text_h - 1 if $crow > $text_h - 1;
+    my $ccol = $E->{cx};
+    $ccol = 0         if $ccol < 0;
+    $ccol = $cols - 1 if $ccol > $cols - 1;
+
+    my $r = $crow + 1;
+    my $c = $ccol + 1;
+    print "\e[${r};${c}H";
+    return;
+}
+
+sub render_status {
+    my ($E) = @_;
+    my $cols = $E->{cols};
+
+    my $mode = ( $E->{mode} eq 'INSERT' ) ? '--INSERT--' : '--NORMAL--';
+    my $name =
+      ( $E->{filename} && $E->{filename} ne '' ) ? $E->{filename} : '[No Name]';
+    my $mod = $E->{dirty} ? ' [+]' : '';
+    my $pos = sprintf( "Ln %d, Col %d", $E->{cy} + 1, $E->{cx} + 1 );
+
+    my $msg =
+      $E->{status_msg} && $E->{status_until} > time() ? $E->{status_msg} : '';
+    my $left = $msg ne '' ? $msg : "$mode $name$mod";
+
+    my $line  = $left;
+    my $space = $cols - length($pos) - 1;
+    $space = 1 if $space < 1;
+    if ( length($line) > $space ) {
+        $line = substr( $line, 0, $space );
+    }
+    $line .= ' ' x ( $space - length($line) );
+    $line .= " $pos";
+    $line = substr( $line, 0, $cols );
+
+    print "\e[K";
+    print $line;
+    return;
+}
+
+# ---- Status messages ----
+sub set_status {
+    my ( $E, $msg, $ttl ) = @_;
+    $ttl //= 2;
+    $E->{status_msg}   = $msg;
+    $E->{status_until} = time() + $ttl;
+    return;
+}
+
+sub maybe_clear_status {
+    my ($E) = @_;
+    if ( $E->{status_msg} && $E->{status_until} && time() > $E->{status_until} )
+    {
+        $E->{status_msg}   = '';
+        $E->{status_until} = 0;
+    }
+    return;
+}
+
+# ---- Key decoding ----
+sub read_key {
+    my $ch = ReadKey(0);
+    return '<ESC>' if !defined $ch;
+
+    # Escape sequences (arrows, etc.) / lone ESC
+    if ( $ch eq "\e" ) {
+        my $n = ReadKey(0.01);
+        return '<ESC>' if !defined $n;
+
+        if ( $n eq '[' ) {
+            my $seq = '';
+            while (1) {
+                my $c = ReadKey(0.01);
+                last if !defined $c;
+                $seq .= $c;
+                last if $c =~ /[A-Za-z~]$/;
+                last if length($seq) > 8;
+            }
+            return '<UP>'    if $seq eq 'A';
+            return '<DOWN>'  if $seq eq 'B';
+            return '<RIGHT>' if $seq eq 'C';
+            return '<LEFT>'  if $seq eq 'D';
+            return '<HOME>'  if $seq eq 'H' || $seq eq '1~';
+            return '<END>'   if $seq eq 'F' || $seq eq '4~';
+            return '<PGUP>'  if $seq eq '5~';
+            return '<PGDN>'  if $seq eq '6~';
+            return '<ESC>';
+        }
+        return '<ESC>';
+    }
+
+    # Enter
+    return '<ENTER>' if $ch eq "\r" || $ch eq "\n";
+
+    # Tab
+    return '<TAB>' if $ch eq "\t";
+
+    # Backspace (DEL or BS)
+    return '<BS>' if $ch eq "\x7f" || $ch eq "\x08";
+
+    # Control keys
+    my $o = ord($ch);
+    if ( $o < 32 ) {
+        return '<C-S>' if $o == 19;    # ^S
+        return '<C-Q>' if $o == 17;    # ^Q
+        return '<C-F>' if $o == 6;     # ^F
+        return '<C-B>' if $o == 2;     # ^B
+                                       # fallthrough: ignore unknown control
+        return '<CTRL>';
+    }
+
+    return $ch;                        # printable
+}
+
+# ---- Dispatch ----
+sub dispatch_key {
+    my ( $E, $key ) = @_;
+    if ( $E->{mode} eq 'INSERT' ) {
+        handle_insert( $E, $key );
+    }
+    else {
+        handle_normal( $E, $key );
+    }
+    return;
+}
+
+sub handle_normal {
+    my ( $E, $key ) = @_;
+
+    # operator-pending
+    if ( defined $E->{pending} ) {
+        my $p = $E->{pending};
+        $E->{pending} = undef;
+
+        if ( $p eq 'd' ) {
+            if ( $key eq 'd' ) {
+                Viedit::Core::undo_save($E);
+                Viedit::Core::delete_line($E);
+            }
+            else {
+                set_status( $E, "expected 'd'" );
+            }
+            return;
+        }
+        elsif ( $p eq 'y' ) {
+            if ( $key eq 'y' ) {
+                Viedit::Core::yank_line($E);
+                set_status( $E, "yanked" );
+            }
+            else {
+                set_status( $E, "expected 'y'" );
+            }
+            return;
+        }
+        elsif ( $p eq 'g' ) {
+            if ( $key eq 'g' ) {
+                Viedit::Core::goto_bof($E);
+            }
+            else {
+                set_status( $E, "expected 'g'" );
+            }
+            return;
+        }
+    }
+
+    # movement (also allow arrows)
+    if ( $key eq 'h' || $key eq '<LEFT>' ) {
+        Viedit::Core::move_left($E);
+        return;
+    }
+    if ( $key eq 'l' || $key eq '<RIGHT>' ) {
+        Viedit::Core::move_right($E);
+        return;
+    }
+    if ( $key eq 'j' || $key eq '<DOWN>' ) {
+        Viedit::Core::move_down($E);
+        return;
+    }
+    if ( $key eq 'k' || $key eq '<UP>' ) { Viedit::Core::move_up($E);  return; }
+    if ( $key eq '0' )                   { Viedit::Core::move_bol($E); return; }
+    if ( $key eq '$' )                   { Viedit::Core::move_eol($E); return; }
+    if ( $key eq 'G' )                   { Viedit::Core::goto_eof($E); return; }
+    if ( $key eq '<PGDN>' || $key eq '<C-F>' ) {
+        Viedit::Core::page_down($E);
+        return;
+    }
+    if ( $key eq '<PGUP>' || $key eq '<C-B>' ) {
+        Viedit::Core::page_up($E);
+        return;
+    }
+
+    # mode switches / line opens
+    if ( $key eq 'i' ) { Viedit::Core::enter_insert( $E, 'before' ); return; }
+    if ( $key eq 'a' ) { Viedit::Core::enter_insert( $E, 'after' );  return; }
+    if ( $key eq 'o' ) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::open_line_below($E);
+        return;
+    }
+    if ( $key eq 'O' ) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::open_line_above($E);
+        return;
+    }
+
+    # edit
+    if ( $key eq 'x' ) {
+        Viedit::Core::undo_save($E);
+        my $ok = Viedit::Core::delete_char_under($E);
+        set_status( $E, "eol" ) if !$ok;
+        return;
+    }
+    if ( $key eq 'u' ) {
+        my $ok = Viedit::Core::undo_restore($E);
+        set_status( $E, "nothing to undo" ) if !$ok;
+        return;
+    }
+    if ( $key eq 'p' ) {
+        Viedit::Core::undo_save($E);
+        my $ok = Viedit::Core::paste_line_below($E);
+        set_status( $E, "nothing to paste" ) if !$ok;
+        return;
+    }
+
+    # operator starts
+    if ( $key eq 'd' || $key eq 'y' || $key eq 'g' ) {
+        $E->{pending} = $key;
+        return;
+    }
+
+    # search
+    if ( $key eq '/' ) { do_search_prompt($E); return; }
+    if ( $key eq 'n' ) {
+        if ( !$E->{has_search} ) {
+            set_status( $E, "no previous search" );
+            return;
+        }
+        my $ok = Viedit::Core::search_next($E);
+        set_status( $E, "not found" ) if !$ok;
+        return;
+    }
+
+    # save / quit
+    if ( $key eq '<C-S>' ) {
+        my $ok = save_file($E);
+        set_status( $E, $ok ? "written" : "write failed" );
+        return;
+    }
+    if ( $key eq 'q' )                    { try_quit( $E, 0 ); return; }
+    if ( $key eq 'Q' || $key eq '<C-Q>' ) { try_quit( $E, 1 ); return; }
+
+    # esc: no-op
+    return if $key eq '<ESC>' || $key eq '<CTRL>';
+
+    set_status( $E, "unknown: $key" );
+    return;
+}
+
+sub handle_insert {
+    my ( $E, $key ) = @_;
+
+    if ( $key eq '<ESC>' ) { Viedit::Core::leave_insert($E); return; }
+
+    # allow arrows in insert as movement (nice & small)
+    if ( $key eq '<LEFT>' )  { Viedit::Core::move_left($E);  return; }
+    if ( $key eq '<RIGHT>' ) { Viedit::Core::move_right($E); return; }
+    if ( $key eq '<UP>' )    { Viedit::Core::move_up($E);    return; }
+    if ( $key eq '<DOWN>' )  { Viedit::Core::move_down($E);  return; }
+
+    if ( $key eq '<ENTER>' ) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::insert_newline($E);
+        return;
+    }
+    if ( $key eq '<BS>' ) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::backspace($E);
+        return;
+    }
+    if ( $key eq '<TAB>' ) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::insert_char( $E, "\t" );
+        return;
+    }
+
+    # printable single char
+    if ( length($key) == 1 && ord($key) >= 32 ) {
+        Viedit::Core::undo_save($E);
+        Viedit::Core::insert_char( $E, $key );
+        return;
+    }
+
+    return;    # ignore
+}
+
+# ---- Prompt/search ----
+sub do_search_prompt {
+    my ($E) = @_;
+    my $pat = prompt( $E, "/" );
+    if ( !defined $pat || $pat eq '' ) {
+        set_status( $E, "cancelled" );
+        return;
+    }
+    Viedit::Core::set_last_search( $E, $pat );
+    my $ok = Viedit::Core::search_from( $E, $pat, start_after_cursor => 1 );
+    set_status( $E, "not found" ) if !$ok;
+    return;
+}
+
+sub prompt {
+    my ( $E, $prefix ) = @_;
+    my $buf = '';
+
+    while (1) {
+        set_status( $E, $prefix . $buf, 999999 );
+        render($E);
+
+        my $k = read_key();
+        if ( $k eq '<ESC>' ) {
+            $E->{status_msg}   = '';
+            $E->{status_until} = 0;
+            return undef;
+        }
+        if ( $k eq '<ENTER>' ) {
+            $E->{status_msg}   = '';
+            $E->{status_until} = 0;
+            return $buf;
+        }
+        if ( $k eq '<BS>' ) {
+            chop $buf if length($buf);
+            next;
+        }
+        if ( length($k) == 1 && ord($k) >= 32 ) {
+            $buf .= $k;
+            next;
+        }
+
+        # ignore anything else
+    }
+}
+
+# ---- File I/O ----
+sub load_file {
+    my ($filename) = @_;
+    return [''] if !$filename || $filename eq '';
+    return [''] if !-e $filename;
+
+    open my $fh, "<", $filename or return [''];
+    my @lines;
+    while ( my $l = <$fh> ) {
+        $l =~ s/\r?\n\z//;
+        push @lines, $l;
+    }
+    close $fh;
+    @lines = ('') if !@lines;
+    return \@lines;
+}
+
+sub save_file {
+    my ($E) = @_;
+    my $fn = $E->{filename};
+    if ( !$fn || $fn eq '' ) {
+        set_status( $E, "no filename" );
+        return 0;
+    }
+
+    my $tmp = "$fn.$$\.tmp";
+    my $fh;
+    if ( !open( $fh, ">", $tmp ) ) {
+        set_status( $E, "open tmp failed: $!" );
+        return 0;
+    }
+
+    for my $i ( 0 .. $#{ $E->{lines} } ) {
+        print $fh $E->{lines}[$i];
+        print $fh "\n";
+    }
+    close($fh) or do { set_status( $E, "close failed: $!" ); return 0; };
+
+    if ( !rename $tmp, $fn ) {
+        unlink $tmp;
+        set_status( $E, "rename failed: $!" );
+        return 0;
+    }
+
+    $E->{dirty} = 0;
+    return 1;
+}
+
+# ---- Quit ----
+sub try_quit {
+    my ( $E, $force ) = @_;
+    if ($force) { $E->{quit} = 1; return; }
+    if ( $E->{dirty} ) {
+        set_status( $E, "modified; press Q to quit" );
+        return;
+    }
+    $E->{quit} = 1;
+    return;
+}
+
 # Run app only when executed directly.
-unless (caller) { exit main(@ARGV) }
+unless (caller) { exit RVI::main(@ARGV) }
+1;
