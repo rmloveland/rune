@@ -1,7 +1,7 @@
 EXE := rvi
 
 tidy:
-	perltidy -pro=.perltidyrc -b *.pl lib/*.pm t/*.t
+	perltidy $(EXE).pl
 
 readme:
 	podselect $(EXE).pl > README.pod
