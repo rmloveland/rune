@@ -706,11 +706,11 @@ sub handle_normal {
     if ( $key eq '0' )                   { Viedit::Core::move_bol($E); return; }
     if ( $key eq '$' )                   { Viedit::Core::move_eol($E); return; }
     if ( $key eq 'G' )                   { Viedit::Core::goto_eof($E); return; }
-    if ( $key eq '<PGDN>' || $key eq '<C-F>' ) {
+    if ( $key eq '<PGDN>' || $key eq '<C-F>' || $key eq ' ' ) {
         Viedit::Core::page_down($E);
         return;
     }
-    if ( $key eq '<PGUP>' || $key eq '<C-B>' ) {
+    if ( $key eq '<PGUP>' || $key eq '<C-B>' || $key eq '<BS>' ) {
         Viedit::Core::page_up($E);
         return;
     }
