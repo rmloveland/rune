@@ -1,5 +1,7 @@
 EXE := rvi
 
+all: install
+
 tidy:
 	perltidy $(EXE).pl
 
@@ -9,7 +11,7 @@ readme:
 readme-html: readme
 	pod2html README.pod > README.html
 
-install:
+install: test
 	mkdir -p $$HOME/bin && \
 	cp $(EXE).pl $$HOME/bin/$(EXE) && \
 	chmod 755 $$HOME/bin/$(EXE) 
@@ -28,5 +30,8 @@ winstall: bat
 
 test:
 	prove -lv t/core.t
+
+clean:
+	rm *{.tdy,.~.bak,.patch}
 
 # eof
