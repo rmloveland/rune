@@ -602,6 +602,17 @@ sub delete_char_under {
     return 1;
 }
 
+sub replace_char_under {
+    my ( $E, $ch ) = @_;
+    my $line = $E->{lines}[ $E->{cy} ];
+    return 0 if $E->{cx} >= length($line);    # at/after EOL: no-op like vim
+    substr( $line, $E->{cx}, 1 ) = $ch;
+    $E->{lines}[ $E->{cy} ] = $line;
+    $E->{want_x}            = $E->{cx};
+    $E->{dirty}             = 1;
+    return 1;
+}
+
 sub yank_line {
     my ($E) = @_;
     $E->{yank_line} = $E->{lines}[ $E->{cy} ];
@@ -1188,6 +1199,19 @@ sub handle_normal {
             }
             return;
         }
+        elsif ( $p eq 'r' ) {
+
+            # vim-style: 'r' takes exactly one following character
+            if ( length($key) == 1 && ord($key) >= 32 ) {
+                Viedit::Core::undo_save($E);
+                my $ok = Viedit::Core::replace_char_under( $E, $key );
+                set_status( $E, "eol" ) if !$ok;
+            }
+            else {
+                set_status( $E, "expected replacement char" );
+            }
+            return;
+        }
     }
 
     # movement (also allow arrows)
@@ -1296,7 +1320,7 @@ sub handle_normal {
     }
 
     # operator starts
-    if ( $key eq 'd' || $key eq 'y' || $key eq 'g' ) {
+    if ( $key eq 'd' || $key eq 'y' || $key eq 'g' || $key eq 'r' ) {
         $E->{pending} = $key;
         return;
     }

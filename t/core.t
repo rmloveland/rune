@@ -143,6 +143,50 @@ sub inv_ok {
     is($E->{lines}[0], 'Xabc', "insertion after I prepends at BOL");
 }
 
+# --- 'r' replaces character under cursor (vim-style) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => ['abc'],
+        cx    => 1,          # on 'b'
+        cy    => 0,
+        mode  => 'NORMAL',
+    );
+
+    RVI::handle_normal($E, 'r');   # enter replace-pending
+    RVI::handle_normal($E, 'X');   # replace under cursor with X
+
+    is( $E->{lines}[0], 'aXc', "rX replaces char under cursor" );
+    is( $E->{cx}, 1, "cursor stays in place after replace" );
+    is( $E->{mode}, 'NORMAL', "replace stays in NORMAL mode" );
+    ok( !defined $E->{pending}, "pending cleared after replacement" );
+
+    # undo should revert replacement
+    RVI::handle_normal($E, 'u');
+    is( $E->{lines}[0], 'abc', "u undoes replace" );
+}
+
+# --- 'r' at EOL is a no-op (and should not warn/crash) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => ['abc'],
+        cx    => 3,          # one-past-end (EOL insert position)
+        cy    => 0,
+        mode  => 'NORMAL',
+    );
+
+    my @warn;
+    local $SIG{__WARN__} = sub { push @warn, $_[0] };
+
+    RVI::handle_normal($E, 'r');
+    RVI::handle_normal($E, 'X');
+
+    is( $E->{lines}[0], 'abc', "rX at EOL leaves line unchanged" );
+    is( $E->{cx}, 3, "cursor unchanged at EOL" );
+    is_deeply( \@warn, [], "no warnings when replacing at EOL" );
+
+    like( ($E->{status_msg} // ''), qr/eol/i, "sets status indicating EOL" );
+}
+
 # --- region mark: bounds + normalization ---
 {
     my $E = Viedit::Core::mk_state(
