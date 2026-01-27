@@ -324,6 +324,7 @@ sub inv_ok {
         cy     => 1,
         cx     => 2,
         top    => 0,
+	left => 0,
         want_x => 2,
         mode   => 'NORMAL',
     );
@@ -337,7 +338,7 @@ sub inv_ok {
     is( scalar @{ $E->{jumpstack} }, 1, "m pushes one entry onto jumpstack" );
     is_deeply(
         $E->{jumpstack}[0],
-        { cy => 1, cx => 2, top => 0, want_x => 2 },
+        { cy => 1, cx => 2, top => 0, left => 0, want_x => 2 },
         "jumpstack entry matches current position"
     );
     is_deeply(
@@ -347,6 +348,128 @@ sub inv_ok {
     );
 
     is_deeply( [ $E->{cy}, $E->{cx} ], [ 1, 2 ], "cursor unchanged by mark" );
+}
+
+# --- horizontal scrolling: ensure_cursor_visible maintains left viewport ---
+{
+     my $E = Viedit::Core::mk_state(
+         lines => ['0123456789ABCDEFGHIJ'],
+         cy    => 0,
+         cx    => 0,
+         top   => 0,
+         left  => 0,
+         mode  => 'NORMAL',
+     );
+
+     # Pretend we have a narrow terminal.
+     $E->{cols} = 10;   # text width becomes (cols-1)=9
+     $E->{rows} = 5;
+
+     Viedit::Core::ensure_cursor_visible($E);
+     is( $E->{left}, 0, "left stays 0 at cx=0" );
+
+     $E->{cx} = 8;
+     Viedit::Core::ensure_cursor_visible($E);
+     is( $E->{left}, 0, "left stays 0 when cursor still fits (cx=8)" );
+
+     $E->{cx} = 9;
+     Viedit::Core::ensure_cursor_visible($E);
+     is( $E->{left}, 1, "left scrolls right when cursor hits edge (cx=9)" );
+
+     $E->{cx} = 15;
+     Viedit::Core::ensure_cursor_visible($E);
+     is( $E->{left}, 7, "left scrolls to keep cursor visible (cx=15)" );
+
+     $E->{cx} = 6;
+     Viedit::Core::ensure_cursor_visible($E);
+     is( $E->{left}, 6, "left scrolls back when cursor moves left of viewport" );
+
+     $E->{cx} = 0;
+     Viedit::Core::ensure_cursor_visible($E);
+     is( $E->{left}, 0, "left returns to 0 when cursor returns to start" );
+}
+
+# --- undo restores left (horizontal scroll position) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => ['0123456789ABCDEFGHIJ'],
+        cy    => 0,
+        cx    => 15,
+        top   => 0,
+        left  => 7,
+        mode  => 'NORMAL',
+    );
+    $E->{cols} = 10;
+    $E->{rows} = 5;
+
+    Viedit::Core::undo_save($E);
+
+    # Move somewhere else and force a different left.
+    $E->{cx} = 3;
+    Viedit::Core::ensure_cursor_visible($E);
+    is_deeply( [ $E->{cx}, $E->{left} ], [ 3, 3 ], "moved left viewport" );
+
+    ok( Viedit::Core::undo_restore($E), "undo_restore works" );
+    is_deeply( [ $E->{cx}, $E->{left} ], [ 15, 7 ], "undo restores cx and left" );
+}
+
+# --- jump_back restores left (horizontal scroll position) ---
+{
+     my $E = Viedit::Core::mk_state(
+         lines  => ['0123456789ABCDEFGHIJ'],
+         cy     => 0,
+         cx     => 15,
+         top    => 0,
+         left   => 7,
+         want_x => 15,
+         mode   => 'NORMAL',
+     );
+
+     $E->{jumpstack} = [];
+     $E->{last_jump} = undef;
+
+     Viedit::Core::push_jump($E);
+
+     $E->{cx}   = 0;
+     $E->{left} = 0;
+
+     ok( Viedit::Core::jump_back($E), "jump_back works" );
+     is_deeply( [ $E->{cy}, $E->{cx}, $E->{left} ], [ 0, 15, 7 ], "jump_back restores cy/cx/left" );
+}
+
+# --- render does not warn when left > length(shorter visible line) ---
+# Fails with naive horizontal slice:
+#   substr($line, $left, ...)  # warns "substr outside of string" when $left > length($line)
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ '0123456789ABCDEFGHIJ', 'x' ],
+        cy    => 0,
+        cx    => 20,    # far right on the long line
+        top   => 0,
+        left  => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Narrow terminal so ensure_cursor_visible sets left > 0.
+    $E->{cols} = 10;    # text width => 9 (matches render's (cols-1) behavior)
+    $E->{rows} = 4;     # renders 3 text rows, so the short line is visible
+
+    Viedit::Core::ensure_cursor_visible($E);
+    ok( $E->{left} > 0, "precondition: left is non-zero" );
+
+    my @warn;
+    local $SIG{__WARN__} = sub { push @warn, $_[0] };
+
+    # Avoid depending on the real TTY size during tests.
+    local *RVI::term_update_size = sub { };
+
+    # Silence render's ANSI output.
+    local *STDOUT;
+    open STDOUT, '>', \my $junk or die "open STDOUT: $!";
+
+    RVI::render($E);
+
+    is_deeply( \@warn, [], "render emits no warnings when scrolled past shorter lines" );
 }
 
 done_testing;

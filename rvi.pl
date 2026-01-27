@@ -16,9 +16,10 @@ sub mk_state {
 
     my $E = {
         lines        => [@$lines],
-        cx           => $opt{cx}  // 0,
-        cy           => $opt{cy}  // 0,
-        top          => $opt{top} // 0,
+        cx           => $opt{cx}   // 0,
+        cy           => $opt{cy}   // 0,
+        top          => $opt{top}  // 0,
+        left         => $opt{left} // 0,    # horizontal scroll (char offset)
         want_x       => $opt{want_x},             # filled below if undef
         mode         => $opt{mode} // 'NORMAL',
         pending      => undef,
@@ -182,6 +183,7 @@ sub push_jump {
         cy     => $E->{cy},
         cx     => $E->{cx},
         top    => $E->{top},
+        left   => $E->{left} // 0,
         want_x => $E->{want_x}
       };
     shift @$st while @$st > 100;    # cap to something small
@@ -197,6 +199,7 @@ sub jump_back {
     $E->{cy}     = $t->{cy};
     $E->{cx}     = $t->{cx};
     $E->{top}    = $t->{top};
+    $E->{left}   = $t->{left} // 0;
     $E->{want_x} = $t->{want_x};
 
     clamp_cursor($E);
@@ -216,7 +219,8 @@ sub clamp_cursor {
     my $len = length( $E->{lines}[ $E->{cy} ] );
     $E->{cx} = $len if $E->{cx} > $len;
 
-    $E->{top} = 0 if $E->{top} < 0;
+    $E->{top}  = 0 if $E->{top} < 0;
+    $E->{left} = 0 if ( $E->{left} // 0 ) < 0;
     return;
 }
 
@@ -237,6 +241,20 @@ sub ensure_cursor_visible {
 
     $E->{top} = 0        if $E->{top} < 0;
     $E->{top} = $max_top if $E->{top} > $max_top;
+
+    # Horizontal scrolling (simple char-based).
+    my $text_w = ( $E->{cols} // 80 ) - 1;    # avoid full-width prints
+    $text_w = 1 if $text_w < 1;
+
+    my $left = $E->{left} // 0;
+    if ( $E->{cx} < $left ) {
+        $left = $E->{cx};
+    }
+    elsif ( $E->{cx} >= $left + $text_w ) {
+        $left = $E->{cx} - $text_w + 1;
+    }
+    $left = 0 if $left < 0;
+    $E->{left} = $left;
     return;
 }
 
@@ -251,6 +269,7 @@ sub undo_take {
         cx     => $E->{cx},
         cy     => $E->{cy},
         top    => $E->{top},
+        left   => $E->{left} // 0,
         want_x => $E->{want_x},
         dirty  => $E->{dirty},
       };
@@ -285,6 +304,7 @@ sub undo_restore {
     $E->{cx}     = $U->{cx};
     $E->{cy}     = $U->{cy};
     $E->{top}    = $U->{top};
+    $E->{left}   = $U->{left} // 0;
     $E->{want_x} = $U->{want_x};
     $E->{dirty}  = $U->{dirty};
 
@@ -787,6 +807,7 @@ sub search_next {
     $E->{want_x} = 0;
 
     my $ok = search_from( $E, $pat, start_after_cursor => 0 );   # include col 0
+
     if ( !$ok ) {
         ( $E->{cy}, $E->{cx}, $E->{want_x} ) = ( $save_cy, $save_cx, $save_wx );
     }
@@ -928,6 +949,7 @@ sub _expand_tabs_for_display {
 sub render {
     my ($E) = @_;
     term_update_size($E);
+    Viedit::Core::ensure_cursor_visible($E);    # handle resize + left scroll
 
     my $cols      = $E->{cols};
     my $rows      = $E->{rows};
@@ -939,6 +961,8 @@ sub render {
     # Redraw in-place without emitting newlines (prevents scrollback spam)
     print "\e[H";                                     # home (1,1)
 
+    my $left = $E->{left} // 0;
+
     for ( my $sr = 0 ; $sr < $text_h ; $sr++ ) {
         my $i = $E->{top} + $sr;
         my $out;
@@ -947,8 +971,15 @@ sub render {
         }
         else {
             my $line = $E->{lines}[$i];
-            $out = substr( $line, 0, $safe_cols );
-            $out = _expand_tabs_for_display( $line, $tabstop, $safe_cols );
+            if ($left) {
+                $out =
+                  ( length($line) <= $left )
+                  ? ''
+                  : substr( $line, $left, $safe_cols );
+            }
+            else {
+                $out = _expand_tabs_for_display( $line, $tabstop, $safe_cols );
+            }
         }
         my $r = $sr + 1;               # 1-based row
         print "\e[${r};1H$out\e[K";    # write line, clear rest
@@ -962,7 +993,9 @@ sub render {
     $crow = 0           if $crow < 0;
     $crow = $text_h - 1 if $crow > $text_h - 1;
     my $line = ( $E->{cy} <= $#{ $E->{lines} } ) ? $E->{lines}[ $E->{cy} ] : '';
-    my $ccol = _viscol_upto( $line, $E->{cx}, $tabstop );
+
+    my $ccol =
+      $left ? ( $E->{cx} - $left ) : _viscol_upto( $line, $E->{cx}, $tabstop );
     $ccol = 0 if $ccol < 0;
     my $max_vis = $safe_cols - 1;    # no horizontal scrolling
     $max_vis = 0        if $max_vis < 0;
