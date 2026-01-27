@@ -1,4 +1,5 @@
 #!/usr/bin/env perl
+
 use strict;
 use warnings;
 
@@ -826,7 +827,7 @@ sub search_next {
 }
 
 # ============================
-# App/UI section (RVI)
+# App/UI section (rvi)
 # ============================
 package RVI;
 use strict;
@@ -956,7 +957,7 @@ sub _expand_tabs_for_display {
 }
 
 # ---- Rendering (full redraw) ----
-# this is a test
+
 sub render {
     my ($E) = @_;
     term_update_size($E);
@@ -1559,11 +1560,11 @@ rvi (Rich's vi) - a tiny vi-ish terminal editor in one Perl file
 
 =head1 DESCRIPTION
 
-RVI is a small, terminal-only, vi-compatible-in-spirit text editor.
+rvi is a small, terminal-only, vi-compatible-in-spirit text editor.
 It implements a proper subset of Vim/vi visual-mode editing (no Ex
 command language, no scripting).
 
-RVI is intentionally minimalist:
+rvi is intentionally minimalist:
 
 =over
 
@@ -1702,7 +1703,7 @@ Paste below (linewise) or paste inserted text (charwise region yank).
 
 =head2 Marks, region selection, and region ops
 
-RVI has a small, non-visual "region" selection that can be used to yank
+rvi has a small, non-visual "region" selection that can be used to yank
 or delete a span of text.
 
 =over
@@ -1762,7 +1763,7 @@ Force a full screen redraw.
 
 Save.
 
-If no filename was provided at startup, RVI prompts for a filename.
+If no filename was provided at startup, rvi prompts for a filename.
 For safety, the save-as prompt refuses to overwrite an existing file.
 
 =item q
@@ -1777,7 +1778,7 @@ Quit without checking modification state.
 
 =head1 CLIPBOARD
 
-Whenever text is yanked or deleted, RVI attempts to copy it to the system
+Whenever text is yanked or deleted, rvi attempts to copy it to the system
 clipboard using an external command:
 
 =over
@@ -1796,7 +1797,7 @@ If no suitable clipboard helper is found, clipboard copy is skipped.
 
 =head1 FILE BEHAVIOR
 
-RVI writes files by creating a temporary file in the same directory and
+rvi writes files by creating a temporary file in the same directory and
 then renaming it into place.
 
 =head1 LIMITATIONS
@@ -1820,7 +1821,7 @@ startup errors.
 
 =head1 AUTHOR
 
-RVI is a small personal editor by Rich.
+rvi is a small personal editor by Rich Loveland.
 
 =head1 LICENSE
 
