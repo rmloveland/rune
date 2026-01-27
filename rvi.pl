@@ -1269,6 +1269,13 @@ sub handle_normal {
         return;
     }
 
+    # Prepend to beginning of line (use this all the time)
+    if ( $key eq 'I' ) {
+        Viedit::Core::move_bol($E);
+        Viedit::Core::enter_insert( $E, '' );
+        return;
+    }
+
     # edit
     if ( $key eq 'x' ) {
         Viedit::Core::undo_save($E);

@@ -125,6 +125,24 @@ sub inv_ok {
     is($E->{lines}[0], 'abcX', "insertion after A appends at EOL");
 }
 
+# --- 'I' prepends at beginning-of-line and enters INSERT ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => ['abc'],
+        cx    => 3,
+        cy    => 0,
+        mode  => 'NORMAL',
+    );
+
+    RVI::handle_normal($E, 'I');
+    is($E->{mode}, 'INSERT', "I enters INSERT mode");
+    is($E->{cx}, 0, "I moves cursor to beginning of line");
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::insert_char($E, 'X');
+    is($E->{lines}[0], 'Xabc', "insertion after I prepends at BOL");
+}
+
 # --- region mark: bounds + normalization ---
 {
     my $E = Viedit::Core::mk_state(
