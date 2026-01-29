@@ -617,6 +617,7 @@ sub replace_char_under {
 sub yank_line {
     my ($E) = @_;
     $E->{yank_line} = $E->{lines}[ $E->{cy} ];
+    $E->{yank_kind} = 'line';
     $E->{has_yank}  = 1;
     _clipboard_copy( $E->{yank_line} );
     return;

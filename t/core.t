@@ -599,4 +599,39 @@ sub inv_ok {
     is( $E->{mode}, 'NORMAL', "J stays in NORMAL mode" );
 }
 
+# --- 'yy' then 'p' pastes the yanked line, not a previous region yank ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aaa', 'bbb', 'ccc' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # First, do a region yank to set yank_kind='char' and yank_text
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 2 };
+    Viedit::Core::yank_region($E);
+    Viedit::Core::clear_region($E);
+
+    is( $E->{yank_kind}, 'char', "precondition: region yank set yank_kind to char" );
+    is( $E->{yank_text}, 'aa', "precondition: region yank captured 'aa'" );
+
+    # Now yank line 1 ('bbb') with yy
+    $E->{cy} = 1;
+    Viedit::Core::yank_line($E);
+
+    # Paste with p - should paste 'bbb', not 'aa'
+    $E->{cy} = 2;  # on 'ccc'
+    Viedit::Core::undo_save($E);
+    Viedit::Core::paste_lines_below($E);
+
+    is_deeply(
+        $E->{lines},
+        [ 'aaa', 'bbb', 'ccc', 'bbb' ],
+        "p after yy pastes the yanked line, not the previous region yank"
+    );
+}
+
 done_testing;
