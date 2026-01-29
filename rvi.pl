@@ -818,28 +818,61 @@ sub delete_word_fwd {
     my $start = $cx;
     my $pos   = $cx;
 
-    # Skip whitespace
-    while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
-        $pos++;
+    # Determine what kind of character we're starting on
+    my $ch = substr( $line, $pos, 1 );
+
+    if ( $ch =~ /\s/ ) {
+
+        # Skip whitespace, then delete the next word/punctuation
+        while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
+            $pos++;
+        }
+
+        # Now delete whatever comes next (word or punctuation)
+        if ( $pos < $len ) {
+            my $next_ch = substr( $line, $pos, 1 );
+            if ( _is_word_ch($next_ch) ) {
+                while ( $pos < $len && _is_word_ch( substr( $line, $pos, 1 ) ) )
+                {
+                    $pos++;
+                }
+            }
+            else {
+                # Punctuation - delete run of non-word, non-space
+                while ( $pos < $len
+                    && !_is_word_ch( substr( $line, $pos, 1 ) )
+                    && substr( $line, $pos, 1 ) !~ /\s/ )
+                {
+                    $pos++;
+                }
+            }
+        }
     }
+    elsif ( _is_word_ch($ch) ) {
 
-    # Skip word characters
-    while ( $pos < $len && _is_word_ch( substr( $line, $pos, 1 ) ) ) {
-        $pos++;
-    }
+        # Skip word characters
+        while ( $pos < $len && _is_word_ch( substr( $line, $pos, 1 ) ) ) {
+            $pos++;
+        }
 
-   # If we only skipped whitespace (no word chars), also eat trailing whitespace
-    if ( $pos == $start ) {
-
-        # Nothing was deleted, try to get at least something
+        # Also consume trailing whitespace
         while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
             $pos++;
         }
     }
+    else {
+        # Punctuation - delete run of non-word, non-space chars
+        while ( $pos < $len
+            && !_is_word_ch( substr( $line, $pos, 1 ) )
+            && substr( $line, $pos, 1 ) !~ /\s/ )
+        {
+            $pos++;
+        }
 
-    # Also consume trailing whitespace after the word
-    while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
-        $pos++;
+        # Also consume trailing whitespace
+        while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
+            $pos++;
+        }
     }
 
     return 0 if $pos == $start;    # Nothing to delete
@@ -883,14 +916,52 @@ sub delete_word_back {
     my $end = $cx;
     my $pos = $cx;
 
-    # Skip whitespace backward
-    while ( $pos > 0 && substr( $line, $pos - 1, 1 ) =~ /\s/ ) {
-        $pos--;
-    }
+    # Look at character before cursor
+    my $ch = $pos > 0 ? substr( $line, $pos - 1, 1 ) : '';
 
-    # Skip word characters backward
-    while ( $pos > 0 && _is_word_ch( substr( $line, $pos - 1, 1 ) ) ) {
-        $pos--;
+    if ( $ch =~ /\s/ ) {
+
+        # Skip whitespace backward
+        while ( $pos > 0 && substr( $line, $pos - 1, 1 ) =~ /\s/ ) {
+            $pos--;
+        }
+
+        # Now delete whatever comes before (word or punctuation)
+        if ( $pos > 0 ) {
+            my $prev_ch = substr( $line, $pos - 1, 1 );
+            if ( _is_word_ch($prev_ch) ) {
+                while ( $pos > 0
+                    && _is_word_ch( substr( $line, $pos - 1, 1 ) ) )
+                {
+                    $pos--;
+                }
+            }
+            else {
+                # Punctuation - delete run of non-word, non-space
+                while ( $pos > 0
+                    && !_is_word_ch( substr( $line, $pos - 1, 1 ) )
+                    && substr( $line, $pos - 1, 1 ) !~ /\s/ )
+                {
+                    $pos--;
+                }
+            }
+        }
+    }
+    elsif ( _is_word_ch($ch) ) {
+
+        # Skip word characters backward
+        while ( $pos > 0 && _is_word_ch( substr( $line, $pos - 1, 1 ) ) ) {
+            $pos--;
+        }
+    }
+    else {
+        # Punctuation - delete run of non-word, non-space chars backward
+        while ( $pos > 0
+            && !_is_word_ch( substr( $line, $pos - 1, 1 ) )
+            && substr( $line, $pos - 1, 1 ) !~ /\s/ )
+        {
+            $pos--;
+        }
     }
 
     return 0 if $pos == $end;    # Nothing to delete

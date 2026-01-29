@@ -1426,4 +1426,96 @@ sub inv_ok {
     is($E->{lines}[0], 'hello', "buffer unchanged");
 }
 
+# --- 'M-d' on punctuation deletes punctuation run ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello;;; world' ],
+        cy    => 0,
+        cx    => 5,  # on first ';'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], 'helloworld', "M-d on punctuation deletes punctuation and trailing space");
+    is($E->{cx}, 5, "cursor stays at position");
+}
+
+# --- 'M-d' on single punctuation char ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo; bar' ],
+        cy    => 0,
+        cx    => 3,  # on ';'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], 'foobar', "M-d on single punctuation deletes it and trailing space");
+}
+
+# --- 'M-d' from whitespace before punctuation ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello  ;; world' ],
+        cy    => 0,
+        cx    => 5,  # on first space after 'hello'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], 'hello world', "M-d from whitespace deletes spaces and punctuation");
+}
+
+# --- 'M-d' mixed punctuation and words ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'a->b->c' ],
+        cy    => 0,
+        cx    => 1,  # on '-'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], 'ab->c', "M-d on -> deletes punctuation run only");
+}
+
+# --- 'C-w' on punctuation deletes punctuation run backward ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello;;; world' ],
+        cy    => 0,
+        cx    => 8,  # on space after ';;;'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_back($E);
+
+    is($E->{lines}[0], 'hello world', "C-w before punctuation deletes punctuation run");
+    is($E->{cx}, 5, "cursor moves back");
+}
+
+# --- 'C-w' from middle of punctuation run ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo!!! bar' ],
+        cy    => 0,
+        cx    => 5,  # on third '!'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_back($E);
+
+    is($E->{lines}[0], 'foo! bar', "C-w from middle of punctuation deletes back to word");
+}
+
 done_testing;
