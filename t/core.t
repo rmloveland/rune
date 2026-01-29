@@ -952,4 +952,251 @@ sub inv_ok {
     inv_ok($E, "after shell command at buffer end");
 }
 
+# --- '%' replaces all instances in region ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo bar foo', 'baz foo qux', 'foo end' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select entire buffer
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 2, cx => 7 };
+
+    my $count = Viedit::Core::replace_in_region($E, 'foo', 'XXX');
+
+    is($count, 4, "replace_in_region returns count of replacements");
+    is_deeply(
+        $E->{lines},
+        [ 'XXX bar XXX', 'baz XXX qux', 'XXX end' ],
+        "all instances of 'foo' replaced with 'XXX'"
+    );
+    ok($E->{dirty}, "dirty flag set after replace");
+    ok(!$E->{region_active}, "region cleared after replace");
+}
+
+# --- '%' undo is granular (one undo per replacement) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aa bb aa' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 8 };
+
+    my $count = Viedit::Core::replace_in_region($E, 'aa', 'ZZ');
+
+    is($count, 2, "two replacements made");
+    is($E->{lines}[0], 'ZZ bb ZZ', "both 'aa' replaced with 'ZZ'");
+
+    # Undo first replacement (the last one that was made)
+    ok(Viedit::Core::undo_restore($E), "undo 1 works");
+    is($E->{lines}[0], 'ZZ bb aa', "first undo restores last replacement");
+
+    # Undo second replacement
+    ok(Viedit::Core::undo_restore($E), "undo 2 works");
+    is($E->{lines}[0], 'aa bb aa', "second undo restores original");
+}
+
+# --- '%' with no matches returns 0, buffer unchanged ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 11 };
+
+    my $count = Viedit::Core::replace_in_region($E, 'xyz', 'ZZZ');
+
+    is($count, 0, "replace_in_region returns 0 when no matches");
+    is($E->{lines}[0], 'hello world', "buffer unchanged when no matches");
+}
+
+# --- '%' with no region active returns 0 ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo foo' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    my $count = Viedit::Core::replace_in_region($E, 'foo', 'bar');
+
+    is($count, 0, "replace_in_region returns 0 when no region active");
+    is($E->{lines}[0], 'foo foo', "buffer unchanged when no region");
+}
+
+# --- '%' only replaces within region bounds ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo', 'foo', 'foo', 'foo' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select only lines 1 and 2 (middle two)
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 1, cx => 0 };
+    $E->{region_point}  = { cy => 3, cx => 0 };  # up to but not including line 3
+
+    my $count = Viedit::Core::replace_in_region($E, 'foo', 'bar');
+
+    is($count, 2, "only matches within region replaced");
+    is_deeply(
+        $E->{lines},
+        [ 'foo', 'bar', 'bar', 'foo' ],
+        "foo outside region unchanged"
+    );
+}
+
+# --- '%' partial line region only replaces within bounds ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aa-aa-aa-aa' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select only middle portion: "-aa-aa-" (chars 2-9)
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 2 };
+    $E->{region_point}  = { cy => 0, cx => 9 };
+
+    my $count = Viedit::Core::replace_in_region($E, 'aa', 'XX');
+
+    is($count, 2, "only matches within partial region replaced");
+    is($E->{lines}[0], 'aa-XX-XX-aa', "aa outside region bounds unchanged");
+}
+
+# --- '%' with empty search string returns 0 ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 5 };
+
+    my $count = Viedit::Core::replace_in_region($E, '', 'X');
+
+    is($count, 0, "empty search string returns 0");
+    is($E->{lines}[0], 'hello', "buffer unchanged with empty search");
+}
+
+# --- '%' replacement string can be empty (deletion) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo-bar-foo' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 11 };
+
+    my $count = Viedit::Core::replace_in_region($E, '-', '');
+
+    is($count, 2, "replacement with empty string works");
+    is($E->{lines}[0], 'foobarfoo', "dashes deleted");
+}
+
+# --- '%' replacement string can be longer than search ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'a b a' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 5 };
+
+    my $count = Viedit::Core::replace_in_region($E, 'a', 'AAAA');
+
+    is($count, 2, "longer replacement works");
+    is($E->{lines}[0], 'AAAA b AAAA', "short string replaced with longer");
+}
+
+# --- '%' via handle_normal ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'cat and cat' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 11 };
+
+    # Mock prompt to return search and replace strings
+    my @prompt_responses = ('cat', 'dog');
+    no warnings 'redefine';
+    local *RVI::prompt = sub { shift @prompt_responses };
+
+    RVI::handle_normal($E, '%');
+
+    is($E->{lines}[0], 'dog and dog', "% command via handle_normal works");
+    ok(!$E->{region_active}, "region cleared after % command");
+}
+
+# --- '%' multi-line region with matches on multiple lines ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'the cat sat', 'on the mat', 'the end' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 2, cx => 7 };
+
+    my $count = Viedit::Core::replace_in_region($E, 'the', 'a');
+
+    is($count, 3, "three replacements across multiple lines");
+    is_deeply(
+        $E->{lines},
+        [ 'a cat sat', 'on a mat', 'a end' ],
+        "all 'the' replaced with 'a' across lines"
+    );
+
+    # Undo all three, one at a time
+    ok(Viedit::Core::undo_restore($E), "undo 1");
+    is($E->{lines}[2], 'the end', "last replacement undone");
+
+    ok(Viedit::Core::undo_restore($E), "undo 2");
+    is($E->{lines}[1], 'on the mat', "second replacement undone");
+
+    ok(Viedit::Core::undo_restore($E), "undo 3");
+    is($E->{lines}[0], 'the cat sat', "first replacement undone - back to original");
+}
+
 done_testing;

@@ -285,6 +285,64 @@ sub _insert_text_at {
     return;
 }
 
+sub replace_in_region {
+    my ( $E, $search, $replace ) = @_;
+    return 0 if !$E->{region_active};
+    return 0 if !defined($search) || $search eq '';
+    $replace //= '';
+
+    my ( $sy, $sx, $ey, $ex ) = region_bounds($E);
+    return 0 if !defined $sy;
+
+    # Find all matches within region bounds
+    my @matches;
+
+    for my $y ( $sy .. $ey ) {
+        my $line    = $E->{lines}[$y] // '';
+        my $start_x = ( $y == $sy ) ? $sx : 0;
+        my $end_x   = ( $y == $ey ) ? $ex : length($line);
+
+        my $pos = $start_x;
+        while (1) {
+            my $found = index( $line, $search, $pos );
+            last if $found < 0;
+            last if $found + length($search) > $end_x;
+            push @matches, { y => $y, x => $found };
+            $pos = $found + 1;
+        }
+    }
+
+    return 0 if !@matches;
+
+    # Replace in forward order, adjusting x positions as we go
+    my $len_diff          = length($replace) - length($search);
+    my $last_y            = -1;
+    my $cumulative_offset = 0;
+
+    for my $m (@matches) {
+
+        # Reset offset when we move to a new line
+        if ( $m->{y} != $last_y ) {
+            $cumulative_offset = 0;
+            $last_y            = $m->{y};
+        }
+
+        undo_take($E);
+
+        my $adjusted_x = $m->{x} + $cumulative_offset;
+        my $line       = $E->{lines}[ $m->{y} ];
+        substr( $line, $adjusted_x, length($search), $replace );
+        $E->{lines}[ $m->{y} ] = $line;
+
+        $cumulative_offset += $len_diff;
+    }
+
+    $E->{dirty} = 1;
+    clear_region($E);
+
+    return scalar @matches;
+}
+
 sub push_jump {
     my ($E) = @_;
     my $st  = $E->{jumpstack} ||= [];
@@ -1325,6 +1383,28 @@ sub handle_normal {
         return;
     }
 
+    # search/replace in region
+    if ( $key eq '%' && $E->{region_active} ) {
+        my $search = prompt( $E, "Replace: " );
+        if ( !defined($search) || $search eq '' ) {
+            set_status( $E, "cancelled" );
+            return;
+        }
+        my $replace = prompt( $E, "With: " );
+        if ( !defined($replace) ) {
+            set_status( $E, "cancelled" );
+            return;
+        }
+        my $count = Viedit::Core::replace_in_region( $E, $search, $replace );
+        if ( $count == 0 ) {
+            set_status( $E, "no matches" );
+        }
+        else {
+            set_status( $E, "$count replaced" );
+        }
+        return;
+    }
+
     # operator-pending
     if ( defined $E->{pending} ) {
         my $p = $E->{pending};
@@ -1903,6 +1983,12 @@ If a region is active, delete the region (charwise, may span lines).
 If a region is active, prompt for a shell command. The region text is piped
 to the command's stdin, and the region is replaced with the command's stdout.
 If the command fails, the region is replaced with stderr (use C<u> to undo).
+
+=item %
+
+If a region is active, prompt for a search string and replacement string.
+All instances of the search string within the region are replaced.
+Each replacement is a separate undo step.
 
 =back
 
