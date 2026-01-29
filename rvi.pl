@@ -1702,6 +1702,11 @@ Open a new line below / above and enter INSERT.
 
 Delete character under cursor.
 
+=item J
+
+Join the current line with the line below, separated by a single space.
+Leading whitespace on the second line is removed.
+
 =back
 
 =head2 Undo
