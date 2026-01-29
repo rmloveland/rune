@@ -744,6 +744,35 @@ sub open_line_above {
     return;
 }
 
+sub join_line {
+    my ($E) = @_;
+    my $cy = $E->{cy};
+
+    # Can't join if on the last line
+    return 0 if $cy >= @{ $E->{lines} } - 1;
+
+    my $cur  = $E->{lines}[$cy];
+    my $next = $E->{lines}[ $cy + 1 ];
+
+    # Strip leading whitespace from the next line (vim behavior)
+    $next =~ s/^\s+//;
+
+    # Remember join point for cursor placement
+    my $join_point = length($cur);
+
+    # Add a space separator if both lines are non-empty
+    my $sep = ( $cur ne '' && $next ne '' ) ? ' ' : '';
+
+    $E->{lines}[$cy] = $cur . $sep . $next;
+    splice @{ $E->{lines} }, $cy + 1, 1;
+
+    $E->{cx}     = $join_point;
+    $E->{want_x} = $join_point;
+    $E->{dirty}  = 1;
+
+    return 1;
+}
+
 # ---- Search (literal, no wrap) ----
 sub search_from {
     my ( $E, $pat, %opt ) = @_;
@@ -1317,6 +1346,12 @@ sub handle_normal {
         Viedit::Core::undo_save($E);
         my $ok = Viedit::Core::paste_lines_below($E);
         set_status( $E, "nothing to paste" ) if !$ok;
+        return;
+    }
+    if ( $key eq 'J' ) {
+        Viedit::Core::undo_save($E);
+        my $ok = Viedit::Core::join_line($E);
+        set_status( $E, "last line" ) if !$ok;
         return;
     }
 

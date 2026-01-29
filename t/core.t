@@ -534,4 +534,69 @@ sub inv_ok {
     is_deeply( \@warn, [], "render emits no warnings when scrolled past shorter lines" );
 }
 
+# --- 'J' joins current line with the line below ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello', 'world' ],
+        cy    => 0,
+        cx    => 2,
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::join_line($E);
+
+    is( $E->{lines}[0], 'hello world', "J joins lines with a space" );
+    is( scalar @{ $E->{lines} }, 1, "J reduces line count by one" );
+    is( $E->{cx}, 5, "cursor moves to join point (end of first line)" );
+    is( $E->{cy}, 0, "cursor stays on same line" );
+    ok( $E->{dirty}, "dirty flag set after J" );
+    inv_ok( $E, "after J" );
+}
+
+# --- 'J' on last line is a no-op ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'only line' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    my $ok = Viedit::Core::join_line($E);
+    ok( !$ok, "J on last line returns false" );
+    is( $E->{lines}[0], 'only line', "line unchanged when J is no-op" );
+    is( scalar @{ $E->{lines} }, 1, "line count unchanged" );
+}
+
+# --- 'J' strips leading whitespace from the joined line ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo', '   bar' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::join_line($E);
+
+    is( $E->{lines}[0], 'foo bar', "J strips leading whitespace from second line" );
+}
+
+# --- 'J' via handle_normal ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aaa', 'bbb' ],
+        cy    => 0,
+        cx    => 1,
+        mode  => 'NORMAL',
+    );
+
+    RVI::handle_normal( $E, 'J' );
+
+    is( $E->{lines}[0], 'aaa bbb', "J command via handle_normal works" );
+    is( $E->{mode}, 'NORMAL', "J stays in NORMAL mode" );
+}
+
 done_testing;
