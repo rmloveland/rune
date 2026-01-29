@@ -167,6 +167,124 @@ sub delete_region {
     return 1;
 }
 
+sub shell_on_region {
+    my ( $E, $cmd ) = @_;
+    return 0 if !$E->{region_active};
+    return 0 if !defined($cmd) || $cmd eq '';
+
+    my ( $sy, $sx, $ey, $ex ) = region_bounds($E);
+    return 0 if !defined $sy;
+
+    # Extract region text (same logic as yank_region)
+    my @lines = @{ $E->{lines} };
+    my $input = '';
+
+    if ( $sy == $ey ) {
+        my $line = $lines[$sy] // '';
+        $input = substr( $line, $sx, $ex - $sx );
+    }
+    else {
+        my $first = $lines[$sy] // '';
+        $input .= substr( $first, $sx ) . "\n";
+        for my $y ( $sy + 1 .. $ey - 1 ) {
+            $input .= ( $lines[$y] // '' ) . "\n";
+        }
+        my $last = $lines[$ey] // '';
+        $input .= substr( $last, 0, $ex );
+    }
+
+    # Run command, capture stdout and stderr
+    my ( $output, $ok ) = _run_shell_cmd( $cmd, $input );
+
+    # Delete the region (inline from delete_region, but without the yank)
+    if ( $sy == $ey ) {
+        my $line = $E->{lines}[$sy] // '';
+        substr( $line, $sx, $ex - $sx, '' );
+        $E->{lines}[$sy] = $line;
+    }
+    else {
+        my $first = $E->{lines}[$sy] // '';
+        my $last  = $E->{lines}[$ey] // '';
+        my $new   = substr( $first, 0, $sx ) . substr( $last, $ex );
+        splice @{ $E->{lines} }, $sy, ( $ey - $sy + 1 ), $new;
+    }
+
+    # Insert the output at the deletion point
+    _insert_text_at( $E, $sy, $sx, $output );
+
+    $E->{cy}     = $sy;
+    $E->{cx}     = $sx;
+    $E->{want_x} = $sx;
+    $E->{dirty}  = 1;
+
+    clamp_cursor($E);
+    ensure_cursor_visible($E);
+    clear_region($E);
+
+    return 1;
+}
+
+sub _run_shell_cmd {
+    my ( $cmd, $input ) = @_;
+
+    use IPC::Open3;
+    use Symbol 'gensym';
+
+    my ( $wtr, $rdr, $err );
+    $err = gensym;
+
+    my $pid = eval { open3( $wtr, $rdr, $err, $cmd ) };
+    if ( !$pid ) {
+        return ( "command failed: $@", 0 );
+    }
+
+    print $wtr $input;
+    close $wtr;
+
+    my $stdout = do { local $/; <$rdr> };
+    my $stderr = do { local $/; <$err> };
+
+    close $rdr;
+    close $err;
+
+    waitpid( $pid, 0 );
+    my $exit_code = $? >> 8;
+
+    if ( $exit_code != 0 ) {
+        return ( $stderr // '', 0 );
+    }
+
+    return ( $stdout // '', 1 );
+}
+
+sub _insert_text_at {
+    my ( $E, $y, $x, $text ) = @_;
+    return if !defined($text) || $text eq '';
+
+    my @parts = split /\n/, $text, -1;
+
+    my $line  = $E->{lines}[$y] // '';
+    my $left  = substr( $line, 0, $x );
+    my $right = substr( $line, $x );
+
+    if ( @parts <= 1 ) {
+
+        # Single line insert (no newlines in text)
+        my $ins = @parts ? $parts[0] : '';
+        $E->{lines}[$y] = $left . $ins . $right;
+        return;
+    }
+
+    # Multi-line insert
+    my $first = shift @parts;
+    my $last  = pop @parts;
+
+    my @new = ( $left . $first, @parts, $last . $right );
+    splice @{ $E->{lines} }, $y, 1, @new;
+
+    return;
+}
+
 sub push_jump {
     my ($E) = @_;
     my $st  = $E->{jumpstack} ||= [];
@@ -1194,6 +1312,19 @@ sub handle_normal {
         return;
     }
 
+    # shell command on region (if marked)
+    if ( $key eq '!' && $E->{region_active} ) {
+        my $cmd = prompt( $E, "!" );
+        if ( !defined($cmd) || $cmd eq '' ) {
+            set_status( $E, "cancelled" );
+            return;
+        }
+        Viedit::Core::undo_save($E);
+        my $ok = Viedit::Core::shell_on_region( $E, $cmd );
+        set_status( $E, "command failed" ) if !$ok;
+        return;
+    }
+
     # operator-pending
     if ( defined $E->{pending} ) {
         my $p = $E->{pending};
@@ -1766,6 +1897,12 @@ If a region is active, yank the region (charwise, may span lines).
 =item d
 
 If a region is active, delete the region (charwise, may span lines).
+
+=item !
+
+If a region is active, prompt for a shell command. The region text is piped
+to the command's stdin, and the region is replaced with the command's stdout.
+If the command fails, the region is replaced with stderr (use C<u> to undo).
 
 =back
 

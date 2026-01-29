@@ -634,4 +634,322 @@ sub inv_ok {
     );
 }
 
+# --- '!' runs shell command on region, replaces region with output ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aaa', 'ccc', 'bbb', 'ddd' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select lines 1-2 (the "ccc\nbbb" part) as a region
+    # We'll select from start of line 1 to end of line 2
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 1, cx => 0 };
+    $E->{region_point}  = { cy => 3, cx => 0 };  # up to (not including) 'ddd'
+
+    Viedit::Core::undo_save($E);
+    my $ok = Viedit::Core::shell_on_region($E, 'sort');
+
+    ok($ok, "shell_on_region returns true on success");
+    is_deeply(
+        $E->{lines},
+        [ 'aaa', 'bbb', 'ccc', 'ddd' ],
+        "region replaced with sorted output"
+    );
+    ok($E->{dirty}, "dirty flag set after shell_on_region");
+    ok(!$E->{region_active}, "region cleared after shell_on_region");
+
+    # Undo should restore original
+    ok(Viedit::Core::undo_restore($E), "undo works after shell_on_region");
+    is_deeply(
+        $E->{lines},
+        [ 'aaa', 'ccc', 'bbb', 'ddd' ],
+        "undo restores original text"
+    );
+}
+
+# --- '!' with no region active is a no-op ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    my $ok = Viedit::Core::shell_on_region($E, 'sort');
+
+    ok(!$ok, "shell_on_region returns false when no region active");
+    is_deeply($E->{lines}, [ 'hello' ], "buffer unchanged when no region");
+}
+
+# --- '!' replaces with stderr on command failure (and undo works) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aaa', 'bbb', 'ccc' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select line 1
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 1, cx => 0 };
+    $E->{region_point}  = { cy => 2, cx => 0 };
+
+    Viedit::Core::undo_save($E);
+    my $ok = Viedit::Core::shell_on_region($E, 'sh -c "echo error >&2; exit 1"');
+
+    ok($ok, "shell_on_region returns true even on command failure (we replaced with stderr)");
+    like($E->{lines}[1], qr/error/, "stderr output appears in buffer");
+
+    # Undo should restore
+    ok(Viedit::Core::undo_restore($E), "undo works after failed command");
+    is_deeply($E->{lines}, [ 'aaa', 'bbb', 'ccc' ], "undo restores original after stderr replacement");
+}
+
+# --- '!' via handle_normal with region active ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select "hello" (chars 0-5)
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 5 };
+
+    # Mock prompt to return our command
+    no warnings 'redefine';
+    local *RVI::prompt = sub { return 'tr a-z A-Z' };
+
+    RVI::handle_normal($E, '!');
+
+    is($E->{lines}[0], 'HELLO world', "! command via handle_normal transforms region");
+    ok(!$E->{region_active}, "region cleared after ! command");
+}
+
+# --- '!' on single-line partial region ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select just "world" (chars 6-11)
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 6 };
+    $E->{region_point}  = { cy => 0, cx => 11 };
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::shell_on_region($E, 'tr a-z A-Z');
+
+    is($E->{lines}[0], 'hello WORLD', "partial line region transformed");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 6], "cursor at start of replaced region");
+}
+
+# --- '!' region spans multiple lines, output is single line ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aaa', 'bbb', 'ccc', 'ddd' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select from middle of line 1 to middle of line 2
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 1, cx => 1 };  # after first 'b'
+    $E->{region_point}  = { cy => 2, cx => 2 };  # after first two 'c's
+
+    Viedit::Core::undo_save($E);
+    # wc -c counts characters; "bb\ncc" = 5 chars (including newline)
+    Viedit::Core::shell_on_region($E, 'wc -c | tr -d " \n"');
+
+    # Original: 'aaa', 'bbb', 'ccc', 'ddd'
+    # Region "bb\ncc" (5 chars) replaced with "5"
+    # Result: 'aaa', 'b5c', 'ddd'
+    is_deeply($E->{lines}, [ 'aaa', 'b5c', 'ddd' ], "multi-line region collapsed to single line");
+}
+
+# --- '!' region is single line, output is multiple lines ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'one:two:three' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Select entire line content
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 13 };
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::shell_on_region($E, 'tr ":" "\n"');
+
+    # "one:two:three" becomes "one\ntwo\nthree"
+    is_deeply($E->{lines}, [ 'one', 'two', 'three' ], "single line expanded to multiple lines");
+}
+
+# --- '!' with empty region (anchor == point) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 2 };
+    $E->{region_point}  = { cy => 0, cx => 2 };  # same as anchor
+
+    Viedit::Core::undo_save($E);
+    # echo adds a newline to empty input
+    Viedit::Core::shell_on_region($E, 'cat');
+
+    is($E->{lines}[0], 'hello', "empty region with cat leaves buffer unchanged");
+}
+
+# --- '!' output contains trailing newline (kept verbatim) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'XXX' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 3 };
+
+    Viedit::Core::undo_save($E);
+    # echo outputs "hi\n"
+    Viedit::Core::shell_on_region($E, 'echo hi');
+
+    # "XXX" replaced with "hi\n", which splits into ['hi', '']
+    is_deeply($E->{lines}, [ 'hi', '' ], "trailing newline from command preserved as empty line");
+}
+
+# --- '!' with reversed region (point before anchor) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'abcdef' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # Point is before anchor (user selected backwards)
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 5 };
+    $E->{region_point}  = { cy => 0, cx => 2 };
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::shell_on_region($E, 'tr a-z A-Z');
+
+    # Should normalize and transform "cde" -> "CDE"
+    is($E->{lines}[0], 'abCDEf', "reversed region handled correctly");
+}
+
+# --- '!' command produces no output (region deleted) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'aaa', 'DELETE ME', 'bbb' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 1, cx => 0 };
+    $E->{region_point}  = { cy => 2, cx => 0 };
+
+    Viedit::Core::undo_save($E);
+    # Command that produces no output
+    Viedit::Core::shell_on_region($E, 'true');
+
+    is_deeply($E->{lines}, [ 'aaa', 'bbb' ], "empty output deletes region");
+
+    ok(Viedit::Core::undo_restore($E), "can undo empty output replacement");
+    is_deeply($E->{lines}, [ 'aaa', 'DELETE ME', 'bbb' ], "undo restores deleted region");
+}
+
+# --- '!' on region spanning entire buffer ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'cherry', 'apple', 'banana' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 2, cx => 6 };  # end of "banana"
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::shell_on_region($E, 'sort');
+
+    # "cherry\napple\nbanana" sorted = "apple\nbanana\ncherry\n" (sort adds trailing newline)
+    is_deeply($E->{lines}, [ 'apple', 'banana', 'cherry', '' ], "entire buffer sorted via region (trailing newline preserved)");
+    inv_ok($E, "after whole-buffer shell command");
+}
+
+# --- '!' with command that doesn't exist ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'keep me' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 7 };
+
+    Viedit::Core::undo_save($E);
+    my $ok = Viedit::Core::shell_on_region($E, 'nonexistent_command_12345');
+
+    # Should still return true (we replace with stderr), but buffer gets error message
+    ok($ok, "shell_on_region returns true even for nonexistent command");
+
+    # Undo should restore
+    ok(Viedit::Core::undo_restore($E), "can undo after bad command");
+    is($E->{lines}[0], 'keep me', "undo restores original after bad command");
+}
+
+# --- '!' region at end of buffer (edge case for bounds) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'first', 'last' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 1, cx => 0 };
+    $E->{region_point}  = { cy => 1, cx => 4 };  # "last"
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::shell_on_region($E, 'tr a-z A-Z');
+
+    is_deeply($E->{lines}, [ 'first', 'LAST' ], "region at end of buffer works");
+    inv_ok($E, "after shell command at buffer end");
+}
+
 done_testing;
