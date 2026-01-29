@@ -1199,4 +1199,231 @@ sub inv_ok {
     is($E->{lines}[0], 'the cat sat', "first replacement undone - back to original");
 }
 
+# --- 'M-d' deletes word forward ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world today' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], 'world today', "M-d at start deletes first word and space");
+    is($E->{cx}, 0, "cursor stays at position 0");
+    ok($E->{dirty}, "dirty flag set");
+
+    ok(Viedit::Core::undo_restore($E), "undo works");
+    is($E->{lines}[0], 'hello world today', "undo restores original");
+}
+
+# --- 'M-d' from middle of word deletes to end of word ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world' ],
+        cy    => 0,
+        cx    => 2,  # on the first 'l' of 'hello'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], 'heworld', "M-d from middle deletes rest of word and space");
+    is($E->{cx}, 2, "cursor stays at same position");
+}
+
+# --- 'M-d' at end of line joins with next line's first word ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello', 'world today' ],
+        cy    => 0,
+        cx    => 5,  # at end of 'hello'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is_deeply($E->{lines}, [ 'hellotoday' ], "M-d at EOL deletes into next line");
+    is($E->{cx}, 5, "cursor stays at end of first word");
+}
+
+# --- 'M-d' on last word of buffer ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'only' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], '', "M-d on only word leaves empty line");
+    is($E->{cx}, 0, "cursor at 0");
+}
+
+# --- 'M-d' skips whitespace then deletes word ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello   world' ],
+        cy    => 0,
+        cx    => 5,  # after 'hello', before spaces
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_fwd($E);
+
+    is($E->{lines}[0], 'hello', "M-d from whitespace deletes spaces and word");
+    is($E->{cx}, 5, "cursor stays put");
+}
+
+# --- 'M-d' via handle_normal ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo bar baz' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    RVI::handle_normal($E, '<M-d>');
+
+    is($E->{lines}[0], 'bar baz', "M-d via handle_normal works");
+}
+
+# --- 'C-w' deletes word backward ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world today' ],
+        cy    => 0,
+        cx    => 12,  # at 't' of 'today'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_back($E);
+
+    is($E->{lines}[0], 'hello today', "C-w deletes word before cursor");
+    is($E->{cx}, 6, "cursor moves back to where word was");
+    ok($E->{dirty}, "dirty flag set");
+
+    ok(Viedit::Core::undo_restore($E), "undo works");
+    is($E->{lines}[0], 'hello world today', "undo restores original");
+}
+
+# --- 'C-w' from middle of word deletes to start of word ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world' ],
+        cy    => 0,
+        cx    => 8,  # on 'r' of 'world'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_back($E);
+
+    is($E->{lines}[0], 'hello rld', "C-w from middle deletes to start of word");
+    is($E->{cx}, 6, "cursor at where word started");
+}
+
+# --- 'C-w' at start of line joins with previous line ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world', 'today' ],
+        cy    => 1,
+        cx    => 0,  # at start of 'today'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_back($E);
+
+    is_deeply($E->{lines}, [ 'hello today' ], "C-w at BOL deletes into previous line");
+    is($E->{cy}, 0, "cursor moves to previous line");
+    is($E->{cx}, 6, "cursor at join point");
+}
+
+# --- 'C-w' on first word of buffer ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'only' ],
+        cy    => 0,
+        cx    => 4,  # at end of 'only'
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_back($E);
+
+    is($E->{lines}[0], '', "C-w on only word leaves empty line");
+    is($E->{cx}, 0, "cursor at 0");
+}
+
+# --- 'C-w' skips whitespace then deletes word ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello   world' ],
+        cy    => 0,
+        cx    => 8,  # on 'w' of 'world', after spaces
+        mode  => 'NORMAL',
+    );
+
+    Viedit::Core::undo_save($E);
+    Viedit::Core::delete_word_back($E);
+
+    is($E->{lines}[0], 'world', "C-w skips spaces and deletes previous word");
+    is($E->{cx}, 0, "cursor at start");
+}
+
+# --- 'C-w' via handle_normal ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo bar baz' ],
+        cy    => 0,
+        cx    => 11,  # at end
+        mode  => 'NORMAL',
+    );
+
+    RVI::handle_normal($E, '<C-w>');
+
+    is($E->{lines}[0], 'foo bar ', "C-w via handle_normal works");
+}
+
+# --- 'C-w' at position 0 of first line is no-op ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    my $ok = Viedit::Core::delete_word_back($E);
+
+    ok(!$ok, "C-w at start of buffer returns false");
+    is($E->{lines}[0], 'hello', "buffer unchanged");
+}
+
+# --- 'M-d' at end of last line is no-op ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello' ],
+        cy    => 0,
+        cx    => 5,
+        mode  => 'NORMAL',
+    );
+
+    my $ok = Viedit::Core::delete_word_fwd($E);
+
+    ok(!$ok, "M-d at end of buffer returns false");
+    is($E->{lines}[0], 'hello', "buffer unchanged");
+}
+
 done_testing;

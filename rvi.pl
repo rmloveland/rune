@@ -790,6 +790,121 @@ sub replace_char_under {
     return 1;
 }
 
+sub delete_word_fwd {
+    my ($E)  = @_;
+    my $cy   = $E->{cy};
+    my $cx   = $E->{cx};
+    my $line = $E->{lines}[$cy] // '';
+    my $len  = length($line);
+
+    # At end of last line - nothing to delete
+    if ( $cx >= $len && $cy >= @{ $E->{lines} } - 1 ) {
+        return 0;
+    }
+
+    # If at end of line, join with next line and delete first word there
+    if ( $cx >= $len ) {
+
+        # Join with next line
+        my $next = $E->{lines}[ $cy + 1 ] // '';
+        $E->{lines}[$cy] = $line . $next;
+        splice @{ $E->{lines} }, $cy + 1, 1;
+        $line = $E->{lines}[$cy];
+        $len  = length($line);
+
+        # Now delete forward from cx
+    }
+
+    my $start = $cx;
+    my $pos   = $cx;
+
+    # Skip whitespace
+    while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
+        $pos++;
+    }
+
+    # Skip word characters
+    while ( $pos < $len && _is_word_ch( substr( $line, $pos, 1 ) ) ) {
+        $pos++;
+    }
+
+   # If we only skipped whitespace (no word chars), also eat trailing whitespace
+    if ( $pos == $start ) {
+
+        # Nothing was deleted, try to get at least something
+        while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
+            $pos++;
+        }
+    }
+
+    # Also consume trailing whitespace after the word
+    while ( $pos < $len && substr( $line, $pos, 1 ) =~ /\s/ ) {
+        $pos++;
+    }
+
+    return 0 if $pos == $start;    # Nothing to delete
+
+    substr( $line, $start, $pos - $start, '' );
+    $E->{lines}[$cy] = $line;
+    $E->{cx}         = $start;
+    $E->{want_x}     = $start;
+    $E->{dirty}      = 1;
+
+    clamp_cursor($E);
+    return 1;
+}
+
+sub delete_word_back {
+    my ($E) = @_;
+    my $cy  = $E->{cy};
+    my $cx  = $E->{cx};
+
+    # At start of first line - nothing to delete
+    if ( $cx == 0 && $cy == 0 ) {
+        return 0;
+    }
+
+    my $line = $E->{lines}[$cy] // '';
+
+    # If at start of line, join with previous line
+    if ( $cx == 0 ) {
+        my $prev     = $E->{lines}[ $cy - 1 ] // '';
+        my $prev_len = length($prev);
+        $E->{lines}[ $cy - 1 ] = $prev . $line;
+        splice @{ $E->{lines} }, $cy, 1;
+        $cy--;
+        $E->{cy} = $cy;
+        $line    = $E->{lines}[$cy];
+        $cx      = $prev_len;
+
+        # Now delete backward from cx
+    }
+
+    my $end = $cx;
+    my $pos = $cx;
+
+    # Skip whitespace backward
+    while ( $pos > 0 && substr( $line, $pos - 1, 1 ) =~ /\s/ ) {
+        $pos--;
+    }
+
+    # Skip word characters backward
+    while ( $pos > 0 && _is_word_ch( substr( $line, $pos - 1, 1 ) ) ) {
+        $pos--;
+    }
+
+    return 0 if $pos == $end;    # Nothing to delete
+
+    substr( $line, $pos, $end - $pos, '' );
+    $E->{lines}[$cy] = $line;
+    $E->{cx}         = $pos;
+    $E->{want_x}     = $pos;
+    $E->{dirty}      = 1;
+
+    clamp_cursor($E);
+    return 1;
+}
+
 sub yank_line {
     my ($E) = @_;
     $E->{yank_line} = $E->{lines}[ $E->{cy} ];
@@ -1292,6 +1407,11 @@ sub read_key {
         my $n = ReadKey(0.01);
         return '<ESC>' if !defined $n;
 
+        # Meta key sequences (Alt+key sends ESC followed by key)
+        if ( $n eq 'd' ) {
+            return '<M-d>';
+        }
+
         if ( $n eq '[' ) {
             my $seq = '';
             while (1) {
@@ -1332,6 +1452,7 @@ sub read_key {
         return '<C-Q>' if $o == 17;    # ^Q
         return '<C-F>' if $o == 6;     # ^F
         return '<C-B>' if $o == 2;     # ^B
+        return '<C-w>' if $o == 23;    # ^W
                                        # fallthrough: ignore unknown control
         return '<CTRL>';
     }
@@ -1564,6 +1685,18 @@ sub handle_normal {
         Viedit::Core::undo_save($E);
         my $ok = Viedit::Core::join_line($E);
         set_status( $E, "last line" ) if !$ok;
+        return;
+    }
+    if ( $key eq '<M-d>' ) {
+        Viedit::Core::undo_save($E);
+        my $ok = Viedit::Core::delete_word_fwd($E);
+        set_status( $E, "end of buffer" ) if !$ok;
+        return;
+    }
+    if ( $key eq '<C-w>' ) {
+        Viedit::Core::undo_save($E);
+        my $ok = Viedit::Core::delete_word_back($E);
+        set_status( $E, "start of buffer" ) if !$ok;
         return;
     }
 
@@ -1918,6 +2051,16 @@ Delete character under cursor.
 
 Join the current line with the line below, separated by a single space.
 Leading whitespace on the second line is removed.
+
+=item Meta-d
+
+Delete word forward. Deletes from cursor to end of current word plus
+trailing whitespace. Crosses line boundaries if at end of line.
+
+=item Control-w
+
+Delete word backward. Deletes from cursor back to start of current word
+plus leading whitespace. Crosses line boundaries if at start of line.
 
 =back
 
