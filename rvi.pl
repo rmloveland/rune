@@ -1329,6 +1329,7 @@ sub handle_normal {
     # set mark
     if ( $key eq 'm' ) {
         Viedit::Core::push_jump($E);
+        set_status( $E, "mark pushed" );
         return;
     }
 
