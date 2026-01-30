@@ -3,7 +3,8 @@ EXE := rvi
 all: install
 
 tidy:
-	perltidy -b $(EXE).pl
+	perltidy -b $(EXE).pl && \
+	perltidy -b t/*.t
 
 readme:
 	podselect $(EXE).pl > README.pod
@@ -33,6 +34,7 @@ test:
 
 clean:
 	@rm *{.tdy,~,.bak,.patch} >/dev/null 2>&1 || true
+	@rm t/*.bak >/dev/null 2>&1 || true
 
 diff:
 	GIT_PAGER=less git diff .
