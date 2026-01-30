@@ -16,11 +16,11 @@ rvi (Rich's vi) - a tiny vi-ish terminal editor in one Perl file
 
 =head1 DESCRIPTION
 
-RVI is a small, terminal-only, vi-compatible-in-spirit text editor.
+rvi is a small, terminal-only, vi-compatible-in-spirit text editor.
 It implements a proper subset of Vim/vi visual-mode editing (no Ex
 command language, no scripting).
 
-RVI is intentionally minimalist:
+rvi is intentionally minimalist:
 
 =over
 
@@ -96,6 +96,14 @@ Go to end of file.
 
 Jump back to the previous stored jump location.
 
+=item %
+
+Jump to matching bracket. Supports C<()>, C<[]>, C<{}>, and C<< <> >>.
+If a region is active, C<%> performs search/replace instead.
+
+Note: bracket matching is naive and does not account for brackets inside
+string literals or comments.
+
 =back
 
 =head2 Insert / change
@@ -121,6 +129,21 @@ Open a new line below / above and enter INSERT.
 =item x
 
 Delete character under cursor.
+
+=item J
+
+Join the current line with the line below, separated by a single space.
+Leading whitespace on the second line is removed.
+
+=item Meta-d
+
+Delete word forward. Deletes from cursor to end of current word plus
+trailing whitespace. Crosses line boundaries if at end of line.
+
+=item Control-w
+
+Delete word backward. Deletes from cursor back to start of current word
+plus leading whitespace. Crosses line boundaries if at start of line.
 
 =back
 
@@ -159,7 +182,7 @@ Paste below (linewise) or paste inserted text (charwise region yank).
 
 =head2 Marks, region selection, and region ops
 
-RVI has a small, non-visual "region" selection that can be used to yank
+rvi has a small, non-visual "region" selection that can be used to yank
 or delete a span of text.
 
 =over
@@ -180,6 +203,18 @@ If a region is active, yank the region (charwise, may span lines).
 =item d
 
 If a region is active, delete the region (charwise, may span lines).
+
+=item !
+
+If a region is active, prompt for a shell command. The region text is piped
+to the command's stdin, and the region is replaced with the command's stdout.
+If the command fails, the region is replaced with stderr (use C<u> to undo).
+
+=item %
+
+If a region is active, prompt for a search string and replacement string.
+All instances of the search string within the region are replaced.
+Each replacement is a separate undo step.
 
 =back
 
@@ -219,7 +254,7 @@ Force a full screen redraw.
 
 Save.
 
-If no filename was provided at startup, RVI prompts for a filename.
+If no filename was provided at startup, rvi prompts for a filename.
 For safety, the save-as prompt refuses to overwrite an existing file.
 
 =item q
@@ -234,7 +269,7 @@ Quit without checking modification state.
 
 =head1 CLIPBOARD
 
-Whenever text is yanked or deleted, RVI attempts to copy it to the system
+Whenever text is yanked or deleted, rvi attempts to copy it to the system
 clipboard using an external command:
 
 =over
@@ -253,7 +288,7 @@ If no suitable clipboard helper is found, clipboard copy is skipped.
 
 =head1 FILE BEHAVIOR
 
-RVI writes files by creating a temporary file in the same directory and
+rvi writes files by creating a temporary file in the same directory and
 then renaming it into place.
 
 =head1 LIMITATIONS
@@ -277,7 +312,7 @@ startup errors.
 
 =head1 AUTHOR
 
-RVI is a small personal editor by Rich.
+rvi is a small personal editor by Rich Loveland.
 
 =head1 LICENSE
 
