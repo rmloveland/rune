@@ -1668,7 +1668,6 @@ sub handle_normal {
     if ( $key eq '$' )                   { Viedit::Core::move_eol($E); return; }
     if ( $key eq 'G' )                   { Viedit::Core::goto_eof($E); return; }
     if ( $key eq '<PGDN>' || $key eq '<C-F>' || $key eq ' ' ) {
-        Viedit::Core::push_jump($E);
         Viedit::Core::page_down($E);
         return;
     }

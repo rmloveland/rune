@@ -1518,4 +1518,176 @@ sub inv_ok {
     is($E->{lines}[0], 'foo! bar', "C-w from middle of punctuation deletes back to word");
 }
 
+# --- PageDown should NOT push to jumpstack ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ ('line') x 100 ],  # 100 lines
+        cy    => 0,
+        cx    => 0,
+        top   => 0,
+        left  => 0,
+        want_x => 0,
+        mode  => 'NORMAL',
+        rows  => 24,
+        cols  => 80,
+    );
+
+    $E->{jumpstack} = [];
+    $E->{last_jump} = undef;
+
+    # Set a mark at line 0
+    RVI::handle_normal($E, 'm');
+    is(scalar @{ $E->{jumpstack} }, 1, "m pushes to jumpstack");
+    is($E->{jumpstack}[0]{cy}, 0, "mark is at line 0");
+
+    # PageDown multiple times
+    RVI::handle_normal($E, '<PGDN>');
+    RVI::handle_normal($E, '<PGDN>');
+    RVI::handle_normal($E, '<PGDN>');
+
+    is(scalar @{ $E->{jumpstack} }, 1, "PageDown does NOT push to jumpstack");
+    is($E->{jumpstack}[0]{cy}, 0, "original mark still at line 0");
+    is($E->{last_jump}{cy}, 0, "last_jump still points to original mark");
+}
+
+# --- PageUp should NOT push to jumpstack ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ ('line') x 100 ],
+        cy    => 99,
+        cx    => 0,
+        top   => 76,
+        left  => 0,
+        want_x => 0,
+        mode  => 'NORMAL',
+        rows  => 24,
+        cols  => 80,
+    );
+
+    $E->{jumpstack} = [];
+    $E->{last_jump} = undef;
+
+    # Set a mark at line 99
+    RVI::handle_normal($E, 'm');
+    is(scalar @{ $E->{jumpstack} }, 1, "m pushes to jumpstack");
+    is($E->{jumpstack}[0]{cy}, 99, "mark is at line 99");
+
+    # PageUp multiple times
+    RVI::handle_normal($E, '<PGUP>');
+    RVI::handle_normal($E, '<PGUP>');
+    RVI::handle_normal($E, '<PGUP>');
+
+    is(scalar @{ $E->{jumpstack} }, 1, "PageUp does NOT push to jumpstack");
+    is($E->{jumpstack}[0]{cy}, 99, "original mark still at line 99");
+    is($E->{last_jump}{cy}, 99, "last_jump still points to original mark");
+}
+
+# --- Space (page down alias) should NOT push to jumpstack ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ ('line') x 100 ],
+        cy    => 0,
+        cx    => 0,
+        top   => 0,
+        left  => 0,
+        want_x => 0,
+        mode  => 'NORMAL',
+        rows  => 24,
+        cols  => 80,
+    );
+
+    $E->{jumpstack} = [];
+    $E->{last_jump} = undef;
+
+    RVI::handle_normal($E, 'm');
+    RVI::handle_normal($E, ' ');
+    RVI::handle_normal($E, ' ');
+
+    is(scalar @{ $E->{jumpstack} }, 1, "Space does NOT push to jumpstack");
+}
+
+# --- C-F (page down alias) should NOT push to jumpstack ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ ('line') x 100 ],
+        cy    => 0,
+        cx    => 0,
+        top   => 0,
+        left  => 0,
+        want_x => 0,
+        mode  => 'NORMAL',
+        rows  => 24,
+        cols  => 80,
+    );
+
+    $E->{jumpstack} = [];
+    $E->{last_jump} = undef;
+
+    RVI::handle_normal($E, 'm');
+    RVI::handle_normal($E, '<C-F>');
+    RVI::handle_normal($E, '<C-F>');
+
+    is(scalar @{ $E->{jumpstack} }, 1, "C-F does NOT push to jumpstack");
+}
+
+# --- C-B (page up alias) should NOT push to jumpstack ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ ('line') x 100 ],
+        cy    => 99,
+        cx    => 0,
+        top   => 76,
+        left  => 0,
+        want_x => 0,
+        mode  => 'NORMAL',
+        rows  => 24,
+        cols  => 80,
+    );
+
+    $E->{jumpstack} = [];
+    $E->{last_jump} = undef;
+
+    RVI::handle_normal($E, 'm');
+    RVI::handle_normal($E, '<C-B>');
+    RVI::handle_normal($E, '<C-B>');
+
+    is(scalar @{ $E->{jumpstack} }, 1, "C-B does NOT push to jumpstack");
+}
+
+# --- mark then PageDown then C-x C-x selects from mark, not from PageDown ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ ('line') x 100 ],
+        cy    => 0,
+        cx    => 0,
+        top   => 0,
+        left  => 0,
+        want_x => 0,
+        mode  => 'NORMAL',
+        rows  => 24,
+        cols  => 80,
+    );
+
+    $E->{jumpstack} = [];
+    $E->{last_jump} = undef;
+
+    # Mark at line 0
+    RVI::handle_normal($E, 'm');
+
+    # PageDown a few times to get to ~line 69
+    RVI::handle_normal($E, '<PGDN>');
+    RVI::handle_normal($E, '<PGDN>');
+    RVI::handle_normal($E, '<PGDN>');
+
+    ok($E->{cy} > 50, "cursor moved well past line 50");
+
+    # Now C-x C-x to set region
+    RVI::handle_normal($E, '<C-X>');
+    RVI::handle_normal($E, '<C-X>');
+
+    ok($E->{region_active}, "region is active");
+    is($E->{region_anchor}{cy}, 0, "region anchor is at original mark (line 0)");
+    is($E->{region_point}{cy}, $E->{cy}, "region point is at current cursor");
+}
+
 done_testing;
