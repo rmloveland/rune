@@ -1529,7 +1529,7 @@ sub render_status {
 # ---- Status messages ----
 sub set_status {
     my ( $E, $msg, $ttl ) = @_;
-    $ttl //= 2;
+    $ttl //= 1;
     $E->{status_msg}   = $msg;
     $E->{status_until} = time() + $ttl;
     return;
