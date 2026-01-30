@@ -672,6 +672,83 @@ sub goto_eof {
     return;
 }
 
+sub match_bracket {
+    my ($E) = @_;
+
+    my $line = $E->{lines}[ $E->{cy} ] // '';
+    my $ch   = substr( $line, $E->{cx}, 1 );
+
+    my %open_to_close = ( '(' => ')', '[' => ']', '{' => '}', '<' => '>' );
+    my %close_to_open = ( ')' => '(', ']' => '[', '}' => '{', '>' => '<' );
+
+    if ( exists $open_to_close{$ch} ) {
+
+        # Search forward for matching closer
+        my $target = $open_to_close{$ch};
+        my $depth  = 1;
+        my $y      = $E->{cy};
+        my $x      = $E->{cx} + 1;
+
+        while ( $y < @{ $E->{lines} } ) {
+            my $ln = $E->{lines}[$y] // '';
+            while ( $x < length($ln) ) {
+                my $c = substr( $ln, $x, 1 );
+                if ( $c eq $ch ) {
+                    $depth++;
+                }
+                elsif ( $c eq $target ) {
+                    $depth--;
+                    if ( $depth == 0 ) {
+                        $E->{cy}     = $y;
+                        $E->{cx}     = $x;
+                        $E->{want_x} = $x;
+                        ensure_cursor_visible($E);
+                        return 1;
+                    }
+                }
+                $x++;
+            }
+            $y++;
+            $x = 0;
+        }
+        return 0;    # No match found
+    }
+    elsif ( exists $close_to_open{$ch} ) {
+
+        # Search backward for matching opener
+        my $target = $close_to_open{$ch};
+        my $depth  = 1;
+        my $y      = $E->{cy};
+        my $x      = $E->{cx} - 1;
+
+        while ( $y >= 0 ) {
+            my $ln = $E->{lines}[$y] // '';
+            while ( $x >= 0 ) {
+                my $c = substr( $ln, $x, 1 );
+                if ( $c eq $ch ) {
+                    $depth++;
+                }
+                elsif ( $c eq $target ) {
+                    $depth--;
+                    if ( $depth == 0 ) {
+                        $E->{cy}     = $y;
+                        $E->{cx}     = $x;
+                        $E->{want_x} = $x;
+                        ensure_cursor_visible($E);
+                        return 1;
+                    }
+                }
+                $x--;
+            }
+            $y--;
+            $x = ( $y >= 0 ) ? length( $E->{lines}[$y] // '' ) - 1 : -1;
+        }
+        return 0;    # No match found
+    }
+
+    return 0;        # Not on a bracket
+}
+
 sub page_down {
     my ($E) = @_;
     my $h = ( $E->{rows} // 24 ) - 1;
@@ -1575,26 +1652,40 @@ sub handle_normal {
         return;
     }
 
-    # search/replace in region
-    if ( $key eq '%' && $E->{region_active} ) {
-        my $search = prompt( $E, "Replace: " );
-        if ( !defined($search) || $search eq '' ) {
-            set_status( $E, "cancelled" );
+    # search/replace in region OR bracket matching
+    if ( $key eq '%' ) {
+        if ( $E->{region_active} ) {
+            my $search = prompt( $E, "Replace: " );
+            if ( !defined($search) || $search eq '' ) {
+                set_status( $E, "cancelled" );
+                return;
+            }
+            my $replace = prompt( $E, "With: " );
+            if ( !defined($replace) ) {
+                set_status( $E, "cancelled" );
+                return;
+            }
+            my $count =
+              Viedit::Core::replace_in_region( $E, $search, $replace );
+            if ( $count == 0 ) {
+                set_status( $E, "no matches" );
+            }
+            else {
+                set_status( $E, "$count replaced" );
+            }
             return;
-        }
-        my $replace = prompt( $E, "With: " );
-        if ( !defined($replace) ) {
-            set_status( $E, "cancelled" );
-            return;
-        }
-        my $count = Viedit::Core::replace_in_region( $E, $search, $replace );
-        if ( $count == 0 ) {
-            set_status( $E, "no matches" );
         }
         else {
-            set_status( $E, "$count replaced" );
+            Viedit::Core::push_jump($E);
+            my $ok = Viedit::Core::match_bracket($E);
+            if ( !$ok ) {
+                set_status( $E, "no match" );
+
+                # Pop the jump we just pushed since we didn't move
+                pop @{ $E->{jumpstack} };
+            }
+            return;
         }
-        return;
     }
 
     # operator-pending
@@ -2090,6 +2181,14 @@ Go to end of file.
 =item Ctrl-O
 
 Jump back to the previous stored jump location.
+
+=item %
+
+Jump to matching bracket. Supports C<()>, C<[]>, C<{}>, and C<< <> >>.
+If a region is active, C<%> performs search/replace instead.
+
+Note: bracket matching is naive and does not account for brackets inside
+string literals or comments.
 
 =back
 

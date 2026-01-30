@@ -1690,4 +1690,295 @@ sub inv_ok {
     is($E->{region_point}{cy}, $E->{cy}, "region point is at current cursor");
 }
 
+# --- '%' on opening brace jumps to matching closing brace ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'if (x) { foo(); }' ],
+        cy    => 0,
+        cx    => 7,  # on '{'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    my $ok = Viedit::Core::match_bracket($E);
+
+    ok($ok, "match_bracket returns true");
+    is($E->{cx}, 16, "cursor jumps to matching '}'");
+}
+
+# --- '%' on closing brace jumps to matching opening brace ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'if (x) { foo(); }' ],
+        cy    => 0,
+        cx    => 16,  # on '}'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    my $ok = Viedit::Core::match_bracket($E);
+
+    ok($ok, "match_bracket returns true");
+    is($E->{cx}, 7, "cursor jumps to matching '{'");
+}
+
+# --- '%' on opening paren jumps to matching closing paren ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo(bar(baz))' ],
+        cy    => 0,
+        cx    => 3,  # on first '('
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cx}, 12, "cursor jumps to outermost ')'");
+}
+
+# --- '%' on inner paren matches inner paren ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo(bar(baz))' ],
+        cy    => 0,
+        cx    => 7,  # on inner '('
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cx}, 11, "cursor jumps to inner ')'");
+}
+
+# --- '%' on square brackets ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'arr[i][j]' ],
+        cy    => 0,
+        cx    => 3,  # on first '['
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cx}, 5, "cursor jumps to matching ']'");
+}
+
+# --- '%' on angle brackets ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'vector<map<int,int>>' ],
+        cy    => 0,
+        cx    => 6,  # on first '<'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cx}, 19, "cursor jumps to outermost '>'");
+}
+
+# --- '%' across multiple lines ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'function foo() {', '    bar();', '    baz();', '}' ],
+        cy    => 0,
+        cx    => 15,  # on '{'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cy}, 3, "cursor jumps to line with matching '}'");
+    is($E->{cx}, 0, "cursor on the '}'");
+}
+
+# --- '%' backward across multiple lines ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'function foo() {', '    bar();', '    baz();', '}' ],
+        cy    => 3,
+        cx    => 0,  # on '}'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cy}, 0, "cursor jumps back to line with '{'");
+    is($E->{cx}, 15, "cursor on the '{'");
+}
+
+# --- '%' with nested mixed brackets ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo({ bar: [1, 2] })' ],
+        cy    => 0,
+        cx    => 3,  # on '('
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cx}, 19, "cursor jumps to matching ')' ignoring nested {[]}");
+}
+
+# --- '%' on non-bracket character returns false ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'hello world' ],
+        cy    => 0,
+        cx    => 0,  # on 'h'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    my $ok = Viedit::Core::match_bracket($E);
+
+    ok(!$ok, "match_bracket returns false when not on bracket");
+    is($E->{cx}, 0, "cursor unchanged");
+}
+
+# --- '%' with no matching bracket returns false ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo(bar' ],
+        cy    => 0,
+        cx    => 3,  # on '(' with no matching ')'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    my $ok = Viedit::Core::match_bracket($E);
+
+    ok(!$ok, "match_bracket returns false when no match found");
+    is($E->{cx}, 3, "cursor unchanged");
+}
+
+# --- '%' via handle_normal (no region active) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ '(foo)' ],
+        cy    => 0,
+        cx    => 0,  # on '('
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+    $E->{jumpstack} = [];
+
+    RVI::handle_normal($E, '%');
+
+    is($E->{cx}, 4, "'%' via handle_normal jumps to matching bracket");
+    is(scalar @{ $E->{jumpstack} }, 1, "'%' pushes to jumpstack");
+}
+
+# --- '%' toggles back and forth ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ '{foo}' ],
+        cy    => 0,
+        cx    => 0,  # on '{'
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+    is($E->{cx}, 4, "first '%' jumps to '}'");
+
+    Viedit::Core::match_bracket($E);
+    is($E->{cx}, 0, "second '%' jumps back to '{'");
+}
+
+# --- '%' at end of line ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ 'foo(', 'bar)' ],
+        cy    => 0,
+        cx    => 3,  # on '(' at end of line
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    is($E->{cy}, 1, "cursor jumps to next line");
+    is($E->{cx}, 3, "cursor on matching ')'");
+}
+
+# --- '%' does not interfere with region '%' (search/replace) ---
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [ '(foo)' ],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    # With region active, '%' should do search/replace, not bracket match
+    $E->{region_active} = 1;
+    $E->{region_anchor} = { cy => 0, cx => 0 };
+    $E->{region_point}  = { cy => 0, cx => 5 };
+
+    # Mock prompt
+    my @prompt_responses = ('foo', 'bar');
+    no warnings 'redefine';
+    local *RVI::prompt = sub { shift @prompt_responses };
+
+    RVI::handle_normal($E, '%');
+
+    is($E->{lines}[0], '(bar)', "'%' with region active does search/replace");
+}
+
+# --- '%' known limitation: matches brackets inside string literals ---
+# This documents current naive behavior. Bracket matching does not
+# account for brackets inside strings, so this test may need updating
+# if we add string-awareness in the future.
+{
+    my $E = Viedit::Core::mk_state(
+        lines => [
+            'sub foo {',
+            '    my %hash = ( \'}\' => \'{\' );',
+            '    return 1;',
+            '}',
+        ],
+        cy    => 0,
+        cx    => 8,  # on opening '{' of sub
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 0;
+
+    Viedit::Core::match_bracket($E);
+
+    # Naive matching finds the '}' inside the string on line 1,
+    # NOT the actual closing brace on line 3.
+    # This is a known limitation.
+    is($E->{cy}, 1, "KNOWN LIMITATION: naive match finds '}' inside string");
+    is($E->{cx}, 18, "cursor on '}' inside string literal");
+
+    # If we later add string-awareness, the correct behavior would be:
+    # is($E->{cy}, 3, "cursor jumps to actual closing brace");
+    # is($E->{cx}, 0, "cursor on closing '}'");
+}
+
 done_testing;
