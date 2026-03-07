@@ -37,9 +37,12 @@ sub mk_state {
         undo_max     => 200,
         rows         => $opt{rows} // 24,
         cols         => $opt{cols} // 80,
+        queue_index  => $opt{queue_index},
+        queue_total  => $opt{queue_total},
         undo         => undef,
         insert_burst => 0,
         quit         => 0,
+        quit_all     => 0,
     };
 }
 
@@ -1325,47 +1328,75 @@ sub _apply_startup_location {
     return;
 }
 
-sub _parse_argv {
+sub _parse_argv_queue {
     my (@argv) = @_;
-    return ('', undef, undef) if !@argv;
+    return ([{filename => '', startup_loc => undef}], undef) if !@argv;
 
+    my @queue;
     my $startup_loc;
-    if (_parse_startup_location($argv[0])) {
-        $startup_loc = shift @argv;
-        return (undef, undef, "missing file after startup location")
-          if !@argv;
-    }
 
-    if (@argv > 1) {
-        if (_parse_startup_location($argv[1])) {
-            return (undef, undef,
-                "startup location must come before the filename");
+    for my $arg (@argv) {
+        if (_parse_startup_location($arg)) {
+            return (undef, "missing file after startup location")
+              if defined $startup_loc;
+            $startup_loc = $arg;
+            next;
         }
-        return (undef, undef, "multiple files are not supported yet");
+
+        push @queue, {filename => $arg, startup_loc => $startup_loc};
+        $startup_loc = undef;
     }
 
-    return ($argv[0], $startup_loc, undef);
+    if (defined $startup_loc) {
+        return (undef,
+            @queue
+            ? "startup location must come before the filename"
+            : "missing file after startup location");
+    }
+
+    return (\@queue, undef);
 }
 
 sub _usage_error {
     my ($msg) = @_;
     warn "rune: $msg\n";
-    warn "usage: rune.pl [+LINE[:COL]] [FILE]\n";
+    warn "usage: rune.pl [+LINE[:COL]] [FILE ...]\n";
     return 2;
 }
 
-sub main {
-    my ($filename, $startup_loc, $parse_err) = _parse_argv(@_);
-    return _usage_error($parse_err) if defined $parse_err;
-    $filename //= '';
+sub _build_state_for_entry {
+    my ($entry, $index, $total) = @_;
+    my $filename = $entry->{filename} // '';
 
     my $lines = load_file($filename);
-    my $E     = Rune::Core::mk_state(lines => $lines, filename => $filename,);
-    _apply_startup_location($E, $startup_loc);
+    my $E     = Rune::Core::mk_state(
+        lines       => $lines,
+        filename    => $filename,
+        queue_index => $index,
+        queue_total => $total,
+    );
+    _apply_startup_location($E, $entry->{startup_loc});
+    return $E;
+}
+
+sub _run_file_queue {
+    my ($queue) = @_;
+    my $total = scalar @$queue;
+    for my $index (0 .. $#$queue) {
+        my $E = _build_state_for_entry($queue->[$index], $index, $total);
+        event_loop($E);
+        last if $E->{quit_all};
+    }
+    return;
+}
+
+sub main {
+    my ($queue, $parse_err) = _parse_argv_queue(@_);
+    return _usage_error($parse_err) if defined $parse_err;
 
     term_enter_raw();
     my $ok = eval {
-        event_loop($E);
+        _run_file_queue($queue);
         1;
     };
     my $err = $@;
@@ -1546,6 +1577,11 @@ sub render_status {
       = ($E->{filename} && $E->{filename} ne '')
       ? $E->{filename}
       : '[No Name]';
+    my $queue = '';
+    if (($E->{queue_total} // 0) > 1 && defined $E->{queue_index}) {
+        $queue
+          = sprintf(" [%d/%d]", $E->{queue_index} + 1, $E->{queue_total});
+    }
     my $mod = $E->{dirty} ? ' [+]' : '';
     my $pos = sprintf("Ln %d, Col %d", $E->{cy} + 1, $E->{cx} + 1);
 
@@ -1560,7 +1596,7 @@ sub render_status {
         }
     }
 
-    my $left = $msg ne '' ? $msg : "$mode $name$mod$region";
+    my $left = $msg ne '' ? $msg : "$mode$queue $name$mod$region";
 
     my $line  = $left;
     my $space = $cols - length($pos) - 1;
@@ -2118,7 +2154,11 @@ sub save_file {
 # ---- Quit ----
 sub try_quit {
     my ($E, $force) = @_;
-    if ($force) { $E->{quit} = 1; return; }
+    if ($force) {
+        $E->{quit_all} = 1;
+        $E->{quit}     = 1;
+        return;
+    }
     if ($E->{dirty}) {
         set_status($E, "modified; press Q to quit");
         return;
@@ -2152,6 +2192,9 @@ rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl 
   # start at line 42, column 7
   rune.pl +42:7 path/to/file.txt
 
+  # queue files; +LINE applies to the immediately following file
+  rune.pl first.txt +12 second.txt +99:3 third.txt
+
   # start with an empty buffer
   rune.pl
 
@@ -2179,9 +2222,14 @@ rune is intentionally minimalist:
 
 =back
 
-When opening a file, you can pass C<+LINE> or C<+LINE:COL> before the filename
-to place the cursor at a specific 1-based line and column. If C<COL> is
-omitted, rune starts at column 1 on that line.
+When opening one or more files, you can pass C<+LINE> or C<+LINE:COL> before a
+filename to place the cursor at a specific 1-based line and column. If
+C<COL> is omitted, rune starts at column 1 on that line. The directive always
+applies to the immediately following filename.
+
+If multiple files are provided, rune opens them in argv order. A clean C<q>
+closes the current file and advances to the next queued file. C<Q> or
+C<Ctrl-Q> aborts the whole run immediately.
 
 For example, to open the first literal match for C<needle> in C<file.txt> at
 the matching line:
@@ -2423,11 +2471,13 @@ For safety, the save-as prompt refuses to overwrite an existing file.
 
 =item q
 
-Quit if unmodified.
+Quit if unmodified. If multiple files were given on the command line, a clean
+C<q> closes the current file and opens the next queued file.
 
 =item Q or Ctrl-Q
 
-Quit without checking modification state.
+Quit without checking modification state. If multiple files were given on the
+command line, this aborts the whole queued run.
 
 =back
 

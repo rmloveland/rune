@@ -582,6 +582,49 @@ sub inv_ok {
         "render emits no warnings when scrolled past shorter lines");
 }
 
+# --- status line shows queued-file hint ---
+{
+    my $E = Rune::Core::mk_state(
+        lines       => ['hello'],
+        filename    => 'two.txt',
+        cy          => 0,
+        cx          => 0,
+        cols        => 120,
+        queue_index => 1,
+        queue_total => 3,
+    );
+
+    local *STDOUT;
+    open STDOUT, '>', \my $out or die "open STDOUT: $!";
+
+    RUNE::render_status($E);
+
+    like(
+        $out,
+        qr/--NORMAL-- \[2\/3\] two\.txt/,
+        "status line shows queued-file hint"
+    );
+}
+
+# --- status line omits queue hint for single-file state ---
+{
+    my $E = Rune::Core::mk_state(
+        lines    => ['hello'],
+        filename => 'one.txt',
+        cy       => 0,
+        cx       => 0,
+        cols     => 120,
+    );
+
+    local *STDOUT;
+    open STDOUT, '>', \my $out or die "open STDOUT: $!";
+
+    RUNE::render_status($E);
+
+    unlike($out, qr/\[\d+\/\d+\]/,
+        "status line omits queue hint when not in a queue");
+}
+
 # --- 'J' joins current line with the line below ---
 {
     my $E = Rune::Core::mk_state(
@@ -2160,6 +2203,108 @@ sub inv_ok {
         qr/missing file after startup location/,
         "error reports missing filename"
     );
+}
+
+# --- argv parser builds a multi-file queue ---
+{
+    my ($fh1, $path1) = tempfile();
+    my ($fh2, $path2) = tempfile();
+    my ($fh3, $path3) = tempfile();
+    close $fh1 or die "close tempfile: $!";
+    close $fh2 or die "close tempfile: $!";
+    close $fh3 or die "close tempfile: $!";
+
+    my ($queue, $err)
+      = RUNE::_parse_argv_queue($path1, '+2', $path2, '+3:4', $path3);
+
+    is($err, undef, "queue parse succeeds");
+    is_deeply(
+        $queue,
+        [
+            {filename => $path1, startup_loc => undef},
+            {filename => $path2, startup_loc => '+2'},
+            {filename => $path3, startup_loc => '+3:4'},
+        ],
+        "startup locations bind to the immediately following file"
+    );
+}
+
+# --- argv parser rejects consecutive startup locations ---
+{
+    my ($fh, $path) = tempfile();
+    close $fh or die "close tempfile: $!";
+
+    my ($queue, $err) = RUNE::_parse_argv_queue('+2', '+3', $path);
+
+    is($queue, undef, "no queue returned on invalid argv");
+    like(
+        $err,
+        qr/missing file after startup location/,
+        "consecutive startup locations are rejected"
+    );
+}
+
+# --- clean q advances through the queued files ---
+{
+    my ($fh1, $path1) = tempfile();
+    my ($fh2, $path2) = tempfile();
+    my ($fh3, $path3) = tempfile();
+    print {$fh1} "one\n"         or die "write tempfile: $!";
+    print {$fh2} "alpha\nbeta\n" or die "write tempfile: $!";
+    print {$fh3} "x\ny\nz\n"     or die "write tempfile: $!";
+    close $fh1 or die "close tempfile: $!";
+    close $fh2 or die "close tempfile: $!";
+    close $fh3 or die "close tempfile: $!";
+
+    my @seen;
+    my $entered = 0;
+    my $left    = 0;
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::term_enter_raw = sub { $entered++ };
+    local *RUNE::term_leave_raw = sub { $left++ };
+    local *RUNE::event_loop     = sub {
+        my ($E) = @_;
+        push @seen,
+          {filename => $E->{filename}, cy => $E->{cy}, cx => $E->{cx},};
+        RUNE::try_quit($E, 0);
+    };
+
+    is(RUNE::main($path1, '+2', $path2, '+3:2', $path3),
+        0, "main exits 0 after walking the queue");
+    is($entered, 1, "raw mode entered once for the whole queue");
+    is($left,    1, "raw mode left once for the whole queue");
+    is_deeply(
+        \@seen,
+        [
+            {filename => $path1, cy => 0, cx => 0},
+            {filename => $path2, cy => 1, cx => 0},
+            {filename => $path3, cy => 2, cx => 1},
+        ],
+        "queued files open in order with their own startup locations"
+    );
+}
+
+# --- force quit aborts the remaining queued files ---
+{
+    my ($fh1, $path1) = tempfile();
+    my ($fh2, $path2) = tempfile();
+    close $fh1 or die "close tempfile: $!";
+    close $fh2 or die "close tempfile: $!";
+
+    my @seen;
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::term_enter_raw = sub { };
+    local *RUNE::term_leave_raw = sub { };
+    local *RUNE::event_loop     = sub {
+        my ($E) = @_;
+        push @seen, $E->{filename};
+        RUNE::try_quit($E, 1);
+    };
+
+    is(RUNE::main($path1, $path2), 0, "main exits 0 after force quit");
+    is_deeply(\@seen, [$path1], "force quit aborts the remaining queue");
 }
 
 done_testing;

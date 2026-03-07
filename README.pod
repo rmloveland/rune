@@ -17,6 +17,9 @@ rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl 
   # start at line 42, column 7
   rune.pl +42:7 path/to/file.txt
 
+  # queue files; +LINE applies to the immediately following file
+  rune.pl first.txt +12 second.txt +99:3 third.txt
+
   # start with an empty buffer
   rune.pl
 
@@ -44,9 +47,14 @@ rune is intentionally minimalist:
 
 =back
 
-When opening a file, you can pass C<+LINE> or C<+LINE:COL> before the filename
-to place the cursor at a specific 1-based line and column. If C<COL> is
-omitted, rune starts at column 1 on that line.
+When opening one or more files, you can pass C<+LINE> or C<+LINE:COL> before a
+filename to place the cursor at a specific 1-based line and column. If
+C<COL> is omitted, rune starts at column 1 on that line. The directive always
+applies to the immediately following filename.
+
+If multiple files are provided, rune opens them in argv order. A clean C<q>
+closes the current file and advances to the next queued file. C<Q> or
+C<Ctrl-Q> aborts the whole run immediately.
 
 For example, to open the first literal match for C<needle> in C<file.txt> at
 the matching line:
@@ -288,11 +296,13 @@ For safety, the save-as prompt refuses to overwrite an existing file.
 
 =item q
 
-Quit if unmodified.
+Quit if unmodified. If multiple files were given on the command line, a clean
+C<q> closes the current file and opens the next queued file.
 
 =item Q or Ctrl-Q
 
-Quit without checking modification state.
+Quit without checking modification state. If multiple files were given on the
+command line, this aborts the whole queued run.
 
 =back
 
