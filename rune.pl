@@ -2150,6 +2150,12 @@ rune is intentionally minimalist:
 When opening a file, you can pass C<+LINE:COL> after the filename to place
 the cursor at a specific 1-based line and column.
 
+For example, to open the first literal match for C<needle> in C<file.txt>:
+
+  ack --column -n -Q -m1 'needle' file.txt \
+    | perl -ne 'print "+$1:$2\n" if /^(\d+):(\d+):/' \
+    | xargs -I{} rune.pl file.txt {}
+
 =head1 MODES
 
 =head2 NORMAL
