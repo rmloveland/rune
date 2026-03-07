@@ -1360,7 +1360,7 @@ sub main {
     $filename //= '';
 
     my $lines = load_file($filename);
-    my $E = Rune::Core::mk_state(lines => $lines, filename => $filename,);
+    my $E     = Rune::Core::mk_state(lines => $lines, filename => $filename,);
     _apply_startup_location($E, $startup_loc);
 
     term_enter_raw();
@@ -1716,8 +1716,7 @@ sub handle_normal {
                 set_status($E, "cancelled");
                 return;
             }
-            my $count
-              = Rune::Core::replace_in_region($E, $search, $replace);
+            my $count = Rune::Core::replace_in_region($E, $search, $replace);
             if ($count == 0) {
                 set_status($E, "no matches");
             }

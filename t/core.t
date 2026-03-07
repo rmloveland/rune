@@ -200,8 +200,7 @@ sub inv_ok {
 # --- region mark: bounds + normalization ---
 {
     my $E
-      = Rune::Core::mk_state(lines => ['abcde', 'fghij'], cy => 0, cx => 0,
-      );
+      = Rune::Core::mk_state(lines => ['abcde', 'fghij'], cy => 0, cx => 0,);
 
     # Mark region from (0,2) to (1,3)
     $E->{region_active} = 1;
@@ -291,12 +290,8 @@ sub inv_ok {
 
 # --- multi-level undo ---
 {
-    my $E = Rune::Core::mk_state(
-        lines => [''],
-        cy    => 0,
-        cx    => 0,
-        mode  => 'NORMAL'
-    );
+    my $E = Rune::Core::mk_state(lines => [''], cy => 0, cx => 0,
+        mode => 'NORMAL');
 
     Rune::Core::undo_save($E);
     Rune::Core::insert_char($E, 'a');
@@ -2086,45 +2081,46 @@ sub inv_ok {
 {
     my ($fh, $path) = tempfile();
     print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
-    close $fh or die "close tempfile: $!";
+    close $fh                       or die "close tempfile: $!";
 
     my $seen;
     no warnings 'redefine';
     no warnings 'once';
     local *RUNE::term_enter_raw = sub { };
     local *RUNE::term_leave_raw = sub { };
-    local *RUNE::event_loop = sub { $seen = $_[0] };
+    local *RUNE::event_loop     = sub { $seen = $_[0] };
 
     is(RUNE::main('+2:3', $path), 0, "main exits 0 with startup location");
-    is($seen->{filename}, $path, "startup state keeps filename");
-    is($seen->{cy}, 1, "startup +2:3 moves to line 2");
-    is($seen->{cx}, 2, "startup +2:3 moves to column 3");
+    is($seen->{filename},         $path, "startup state keeps filename");
+    is($seen->{cy},               1,     "startup +2:3 moves to line 2");
+    is($seen->{cx},               2,     "startup +2:3 moves to column 3");
 }
 
 # --- startup supports +line file syntax ---
 {
     my ($fh, $path) = tempfile();
     print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
-    close $fh or die "close tempfile: $!";
+    close $fh                       or die "close tempfile: $!";
 
     my $seen;
     no warnings 'redefine';
     no warnings 'once';
     local *RUNE::term_enter_raw = sub { };
     local *RUNE::term_leave_raw = sub { };
-    local *RUNE::event_loop = sub { $seen = $_[0] };
+    local *RUNE::event_loop     = sub { $seen = $_[0] };
 
-    is(RUNE::main('+3', $path), 0, "main exits 0 with line-only startup location");
+    is(RUNE::main('+3', $path),
+        0, "main exits 0 with line-only startup location");
     is($seen->{filename}, $path, "line-only startup state keeps filename");
-    is($seen->{cy}, 2, "startup +3 moves to line 3");
-    is($seen->{cx}, 0, "startup +3 defaults to column 1");
+    is($seen->{cy},       2,     "startup +3 moves to line 3");
+    is($seen->{cx},       0,     "startup +3 defaults to column 1");
 }
 
 # --- trailing file +line syntax is rejected ---
 {
     my ($fh, $path) = tempfile();
     print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
-    close $fh or die "close tempfile: $!";
+    close $fh                       or die "close tempfile: $!";
 
     my @warn;
     my $entered_raw = 0;
@@ -2133,12 +2129,16 @@ sub inv_ok {
     no warnings 'once';
     local *RUNE::term_enter_raw = sub { $entered_raw = 1 };
     local *RUNE::term_leave_raw = sub { };
-    local *RUNE::event_loop = sub { die "event_loop should not run" };
+    local *RUNE::event_loop     = sub { die "event_loop should not run" };
 
-    is(RUNE::main($path, '+2:3'), 2, "legacy trailing startup syntax exits with usage error");
+    is(RUNE::main($path, '+2:3'),
+        2, "legacy trailing startup syntax exits with usage error");
     ok(!$entered_raw, "invalid startup syntax does not enter raw mode");
-    like(join('', @warn), qr/startup location must come before the filename/,
-        "error explains forward-binding startup syntax");
+    like(
+        join('', @warn),
+        qr/startup location must come before the filename/,
+        "error explains forward-binding startup syntax"
+    );
 }
 
 # --- dangling startup location is rejected ---
@@ -2150,12 +2150,16 @@ sub inv_ok {
     no warnings 'once';
     local *RUNE::term_enter_raw = sub { $entered_raw = 1 };
     local *RUNE::term_leave_raw = sub { };
-    local *RUNE::event_loop = sub { die "event_loop should not run" };
+    local *RUNE::event_loop     = sub { die "event_loop should not run" };
 
-    is(RUNE::main('+2:3'), 2, "missing filename after startup location exits with usage error");
+    is(RUNE::main('+2:3'), 2,
+        "missing filename after startup location exits with usage error");
     ok(!$entered_raw, "dangling startup location does not enter raw mode");
-    like(join('', @warn), qr/missing file after startup location/,
-        "error reports missing filename");
+    like(
+        join('', @warn),
+        qr/missing file after startup location/,
+        "error reports missing filename"
+    );
 }
 
 done_testing;
