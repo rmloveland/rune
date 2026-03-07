@@ -1,5 +1,6 @@
 use strict;
 use warnings;
+use File::Temp qw(tempfile);
 use Test::More;
 
 require "./rune.pl";
@@ -2079,6 +2080,25 @@ sub inv_ok {
     # If we later add string-awareness, the correct behavior would be:
     # is($E->{cy}, 3, "cursor jumps to actual closing brace");
     # is($E->{cx}, 0, "cursor on closing '}'");
+}
+
+# --- startup supports file +line:col syntax ---
+{
+    my ($fh, $path) = tempfile();
+    print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
+    close $fh or die "close tempfile: $!";
+
+    my $seen;
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::term_enter_raw = sub { };
+    local *RUNE::term_leave_raw = sub { };
+    local *RUNE::event_loop = sub { $seen = $_[0] };
+
+    is(RUNE::main($path, '+2:3'), 0, "main exits 0 with startup location");
+    is($seen->{filename}, $path, "startup state keeps filename");
+    is($seen->{cy}, 1, "startup +2:3 moves to line 2");
+    is($seen->{cx}, 2, "startup +2:3 moves to column 3");
 }
 
 done_testing;
