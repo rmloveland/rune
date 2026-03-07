@@ -1325,8 +1325,38 @@ sub _apply_startup_location {
     return;
 }
 
+sub _parse_argv {
+    my (@argv) = @_;
+    return ('', undef, undef) if !@argv;
+
+    my $startup_loc;
+    if (_parse_startup_location($argv[0])) {
+        $startup_loc = shift @argv;
+        return (undef, undef, "missing file after startup location")
+          if !@argv;
+    }
+
+    if (@argv > 1) {
+        if (_parse_startup_location($argv[1])) {
+            return (undef, undef,
+                "startup location must come before the filename");
+        }
+        return (undef, undef, "multiple files are not supported yet");
+    }
+
+    return ($argv[0], $startup_loc, undef);
+}
+
+sub _usage_error {
+    my ($msg) = @_;
+    warn "rune: $msg\n";
+    warn "usage: rune.pl [+LINE[:COL]] [FILE]\n";
+    return 2;
+}
+
 sub main {
-    my ($filename, $startup_loc) = @_;
+    my ($filename, $startup_loc, $parse_err) = _parse_argv(@_);
+    return _usage_error($parse_err) if defined $parse_err;
     $filename //= '';
 
     my $lines = load_file($filename);
@@ -2118,10 +2148,10 @@ rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl 
   rune.pl path/to/file.txt
 
   # start at line 47
-  rune.pl path/to/file.txt +47
+  rune.pl +47 path/to/file.txt
 
   # start at line 42, column 7
-  rune.pl path/to/file.txt +42:7
+  rune.pl +42:7 path/to/file.txt
 
   # start with an empty buffer
   rune.pl
@@ -2150,7 +2180,7 @@ rune is intentionally minimalist:
 
 =back
 
-When opening a file, you can pass C<+LINE> or C<+LINE:COL> after the filename
+When opening a file, you can pass C<+LINE> or C<+LINE:COL> before the filename
 to place the cursor at a specific 1-based line and column. If C<COL> is
 omitted, rune starts at column 1 on that line.
 
@@ -2159,19 +2189,19 @@ the matching line:
 
   grep -n -F -m1 'needle' file.txt \
     | cut -d: -f1 \
-    | xargs -I{} rune.pl file.txt +{}
+    | xargs -I{} rune.pl +{} file.txt
 
 Or with C<ack>:
 
   ack -n -Q -m1 'needle' file.txt \
     | cut -d: -f1 \
-    | xargs -I{} rune.pl file.txt +{}
+    | xargs -I{} rune.pl +{} file.txt
 
 To open at the matching line and column:
 
   ack --column -n -Q -m1 'needle' file.txt \
     | perl -ne 'print "+$1:$2\n" if /^(\d+):(\d+):/' \
-    | xargs -I{} rune.pl file.txt {}
+    | xargs -I{} rune.pl {} file.txt
 
 =head1 MODES
 

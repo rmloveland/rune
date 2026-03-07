@@ -2082,7 +2082,7 @@ sub inv_ok {
     # is($E->{cx}, 0, "cursor on closing '}'");
 }
 
-# --- startup supports file +line:col syntax ---
+# --- startup supports +line:col file syntax ---
 {
     my ($fh, $path) = tempfile();
     print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
@@ -2095,13 +2095,13 @@ sub inv_ok {
     local *RUNE::term_leave_raw = sub { };
     local *RUNE::event_loop = sub { $seen = $_[0] };
 
-    is(RUNE::main($path, '+2:3'), 0, "main exits 0 with startup location");
+    is(RUNE::main('+2:3', $path), 0, "main exits 0 with startup location");
     is($seen->{filename}, $path, "startup state keeps filename");
     is($seen->{cy}, 1, "startup +2:3 moves to line 2");
     is($seen->{cx}, 2, "startup +2:3 moves to column 3");
 }
 
-# --- startup supports file +line syntax ---
+# --- startup supports +line file syntax ---
 {
     my ($fh, $path) = tempfile();
     print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
@@ -2114,10 +2114,48 @@ sub inv_ok {
     local *RUNE::term_leave_raw = sub { };
     local *RUNE::event_loop = sub { $seen = $_[0] };
 
-    is(RUNE::main($path, '+3'), 0, "main exits 0 with line-only startup location");
+    is(RUNE::main('+3', $path), 0, "main exits 0 with line-only startup location");
     is($seen->{filename}, $path, "line-only startup state keeps filename");
     is($seen->{cy}, 2, "startup +3 moves to line 3");
     is($seen->{cx}, 0, "startup +3 defaults to column 1");
+}
+
+# --- trailing file +line syntax is rejected ---
+{
+    my ($fh, $path) = tempfile();
+    print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
+    close $fh or die "close tempfile: $!";
+
+    my @warn;
+    my $entered_raw = 0;
+    local $SIG{__WARN__} = sub { push @warn, @_ };
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::term_enter_raw = sub { $entered_raw = 1 };
+    local *RUNE::term_leave_raw = sub { };
+    local *RUNE::event_loop = sub { die "event_loop should not run" };
+
+    is(RUNE::main($path, '+2:3'), 2, "legacy trailing startup syntax exits with usage error");
+    ok(!$entered_raw, "invalid startup syntax does not enter raw mode");
+    like(join('', @warn), qr/startup location must come before the filename/,
+        "error explains forward-binding startup syntax");
+}
+
+# --- dangling startup location is rejected ---
+{
+    my @warn;
+    my $entered_raw = 0;
+    local $SIG{__WARN__} = sub { push @warn, @_ };
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::term_enter_raw = sub { $entered_raw = 1 };
+    local *RUNE::term_leave_raw = sub { };
+    local *RUNE::event_loop = sub { die "event_loop should not run" };
+
+    is(RUNE::main('+2:3'), 2, "missing filename after startup location exits with usage error");
+    ok(!$entered_raw, "dangling startup location does not enter raw mode");
+    like(join('', @warn), qr/missing file after startup location/,
+        "error reports missing filename");
 }
 
 done_testing;
