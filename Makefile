@@ -37,8 +37,7 @@ test:
 	prove -lv t/core.t
 
 clean:
-	@rm *{.tdy,~,.bak,.patch} >/dev/null 2>&1 || true
-	@rm t/*.bak >/dev/null 2>&1 || true
+	@rm -f *.tdy *~ *.bak *.patch t/*.bak >/dev/null 2>&1 || true
 
 diff:
 	GIT_PAGER=less git diff .
