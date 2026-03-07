@@ -1304,9 +1304,9 @@ use Time::HiRes   qw(time);
 sub _parse_startup_location {
     my ($spec) = @_;
     return if !defined $spec;
-    return if $spec !~ /^\+(\d+):(\d+)$/;
+    return if $spec !~ /^\+(\d+)(?::(\d+))?$/;
 
-    my ($line, $col) = ($1, $2);
+    my ($line, $col) = ($1, defined $2 ? $2 : 1);
     $line = 1 if $line < 1;
     $col  = 1 if $col < 1;
 
@@ -2117,6 +2117,9 @@ rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl 
   # edit an existing file
   rune.pl path/to/file.txt
 
+  # start at line 47
+  rune.pl path/to/file.txt +47
+
   # start at line 42, column 7
   rune.pl path/to/file.txt +42:7
 
@@ -2147,10 +2150,24 @@ rune is intentionally minimalist:
 
 =back
 
-When opening a file, you can pass C<+LINE:COL> after the filename to place
-the cursor at a specific 1-based line and column.
+When opening a file, you can pass C<+LINE> or C<+LINE:COL> after the filename
+to place the cursor at a specific 1-based line and column. If C<COL> is
+omitted, rune starts at column 1 on that line.
 
-For example, to open the first literal match for C<needle> in C<file.txt>:
+For example, to open the first literal match for C<needle> in C<file.txt> at
+the matching line:
+
+  grep -n -F -m1 'needle' file.txt \
+    | cut -d: -f1 \
+    | xargs -I{} rune.pl file.txt +{}
+
+Or with C<ack>:
+
+  ack -n -Q -m1 'needle' file.txt \
+    | cut -d: -f1 \
+    | xargs -I{} rune.pl file.txt +{}
+
+To open at the matching line and column:
 
   ack --column -n -Q -m1 'needle' file.txt \
     | perl -ne 'print "+$1:$2\n" if /^(\d+):(\d+):/' \

@@ -2101,4 +2101,23 @@ sub inv_ok {
     is($seen->{cx}, 2, "startup +2:3 moves to column 3");
 }
 
+# --- startup supports file +line syntax ---
+{
+    my ($fh, $path) = tempfile();
+    print {$fh} "one\ntwo\nthree\n" or die "write tempfile: $!";
+    close $fh or die "close tempfile: $!";
+
+    my $seen;
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::term_enter_raw = sub { };
+    local *RUNE::term_leave_raw = sub { };
+    local *RUNE::event_loop = sub { $seen = $_[0] };
+
+    is(RUNE::main($path, '+3'), 0, "main exits 0 with line-only startup location");
+    is($seen->{filename}, $path, "line-only startup state keeps filename");
+    is($seen->{cy}, 2, "startup +3 moves to line 3");
+    is($seen->{cx}, 0, "startup +3 defaults to column 1");
+}
+
 done_testing;
