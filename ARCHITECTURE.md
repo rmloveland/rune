@@ -2,26 +2,26 @@
 
 updated: 2025-02-10
 
-This repository contains **rvi**, a tiny vi-ish terminal editor implemented as a
-single Perl script: `rvi.pl`.
+This repository contains **rune** ("RUNE is Undeniably Not Emacs"), a tiny
+vi-ish terminal editor implemented as a single Perl script: `rune.pl`.
 
 The code is intentionally split into two logical packages inside that file:
 
-- `Viedit::Core`: unit-testable editing engine and state machine (pure-ish logic).
-- `RVI`: terminal UI (raw-mode terminal control, key decoding, rendering, prompts,
+- `Rune::Core`: unit-testable editing engine and state machine (pure-ish logic).
+- `RUNE`: terminal UI (raw-mode terminal control, key decoding, rendering, prompts,
   file I/O) and the main event loop.
 
-Tests in `t/core.t` primarily exercise `Viedit::Core` directly, with a small
-amount of coverage for `RVI::handle_normal` command wiring.
+Tests in `t/core.t` primarily exercise `Rune::Core` directly, with a small
+amount of coverage for `RUNE::handle_normal` command wiring.
 
 ---
 
 ## Repository layout
 
-- `rvi.pl` — the full editor implementation (core + UI + embedded POD).
-- `t/core.t` — test suite; `require "./rvi.pl"` and calls into `Viedit::Core`
-  (and a few `RVI::*` functions).
-- `README.pod` — generated from the POD at the bottom of `rvi.pl`.
+- `rune.pl` — the full editor implementation (core + UI + embedded POD).
+- `t/core.t` — test suite; `require "./rune.pl"` and calls into `Rune::Core`
+  (and a few `RUNE::*` functions).
+- `README.pod` — generated from the POD at the bottom of `rune.pl`.
 - `Makefile` — developer workflow (test, tidy, generate README, install).
 - `AGENTS.md` — contributor/agent notes and invariants.
 
@@ -29,21 +29,21 @@ amount of coverage for `RVI::handle_normal` command wiring.
 
 ## High-level data flow
 
-1. **Startup** (`RVI::main`)
+1. **Startup** (`RUNE::main`)
    - `load_file($filename)` reads the file into an array of lines (no trailing
      `\n` in stored lines).
-   - `Viedit::Core::mk_state(lines => ..., filename => ...)` creates the editor
+   - `Rune::Core::mk_state(lines => ..., filename => ...)` creates the editor
      state hashref `$E`.
    - Terminal is switched into raw mode (`term_enter_raw`).
 
-2. **Event loop** (`RVI::event_loop`)
+2. **Event loop** (`RUNE::event_loop`)
    - Update terminal size (`term_update_size`).
    - Repeatedly:
      - Clear expiring status message (`maybe_clear_status`).
      - Full redraw of the screen (`render`).
      - Read one logical key (`read_key`) and dispatch it (`dispatch_key`).
-     - Clamp cursor and scroll offsets (`Viedit::Core::clamp_cursor`,
-       `Viedit::Core::ensure_cursor_visible`).
+     - Clamp cursor and scroll offsets (`Rune::Core::clamp_cursor`,
+       `Rune::Core::ensure_cursor_visible`).
 
 3. **Shutdown**
    - `try_quit` sets `$E->{quit}` (with a dirty-check unless forced).
@@ -51,7 +51,7 @@ amount of coverage for `RVI::handle_normal` command wiring.
 
 ---
 
-## Core: `Viedit::Core`
+## Core: `Rune::Core`
 
 ### State model (`$E`)
 
@@ -159,7 +159,7 @@ Failures are ignored by design (should not crash the editor).
 
 ---
 
-## UI: `RVI`
+## UI: `RUNE`
 
 ### Terminal control
 
@@ -226,11 +226,11 @@ Cursor column computation:
 
 ---
 
-## Extending rvi safely
+## Extending rune safely
 
 Principles consistent with the current design:
 
-1. **Keep buffer transformations in `Viedit::Core`** so they can be unit-tested.
+1. **Keep buffer transformations in `Rune::Core`** so they can be unit-tested.
 2. **Call `undo_save` before mutations**, and decide whether the change should be
    coalesced (insert burst) or forced-granular (`undo_take` per sub-operation).
 3. **Maintain invariants**: after any operation, ensure cursor and viewport are
@@ -250,26 +250,26 @@ Principles consistent with the current design:
 - Horizontal scrolling is char-based; tab expansion is only used when `left == 0`.
 - No redo.# ARCHITECTURE
 
-This repository contains **rvi**, a tiny vi-ish terminal editor implemented as a
-single Perl script: `rvi.pl`.
+This repository contains **rune** ("RUNE is Undeniably Not Emacs"), a tiny
+vi-ish terminal editor implemented as a single Perl script: `rune.pl`.
 
 The code is intentionally split into two logical packages inside that file:
 
-- `Viedit::Core`: unit-testable editing engine and state machine (pure-ish logic).
-- `RVI`: terminal UI (raw-mode terminal control, key decoding, rendering, prompts,
+- `Rune::Core`: unit-testable editing engine and state machine (pure-ish logic).
+- `RUNE`: terminal UI (raw-mode terminal control, key decoding, rendering, prompts,
   file I/O) and the main event loop.
 
-Tests in `t/core.t` primarily exercise `Viedit::Core` directly, with a small
-amount of coverage for `RVI::handle_normal` command wiring.
+Tests in `t/core.t` primarily exercise `Rune::Core` directly, with a small
+amount of coverage for `RUNE::handle_normal` command wiring.
 
 ---
 
 ## Repository layout
 
-- `rvi.pl` — the full editor implementation (core + UI + embedded POD).
-- `t/core.t` — test suite; `require "./rvi.pl"` and calls into `Viedit::Core`
-  (and a few `RVI::*` functions).
-- `README.pod` — generated from the POD at the bottom of `rvi.pl`.
+- `rune.pl` — the full editor implementation (core + UI + embedded POD).
+- `t/core.t` — test suite; `require "./rune.pl"` and calls into `Rune::Core`
+  (and a few `RUNE::*` functions).
+- `README.pod` — generated from the POD at the bottom of `rune.pl`.
 - `Makefile` — developer workflow (test, tidy, generate README, install).
 - `AGENTS.md` — contributor/agent notes and invariants.
 
@@ -277,21 +277,21 @@ amount of coverage for `RVI::handle_normal` command wiring.
 
 ## High-level data flow
 
-1. **Startup** (`RVI::main`)
+1. **Startup** (`RUNE::main`)
    - `load_file($filename)` reads the file into an array of lines (no trailing
      `\n` in stored lines).
-   - `Viedit::Core::mk_state(lines => ..., filename => ...)` creates the editor
+   - `Rune::Core::mk_state(lines => ..., filename => ...)` creates the editor
      state hashref `$E`.
    - Terminal is switched into raw mode (`term_enter_raw`).
 
-2. **Event loop** (`RVI::event_loop`)
+2. **Event loop** (`RUNE::event_loop`)
    - Update terminal size (`term_update_size`).
    - Repeatedly:
      - Clear expiring status message (`maybe_clear_status`).
      - Full redraw of the screen (`render`).
      - Read one logical key (`read_key`) and dispatch it (`dispatch_key`).
-     - Clamp cursor and scroll offsets (`Viedit::Core::clamp_cursor`,
-       `Viedit::Core::ensure_cursor_visible`).
+     - Clamp cursor and scroll offsets (`Rune::Core::clamp_cursor`,
+       `Rune::Core::ensure_cursor_visible`).
 
 3. **Shutdown**
    - `try_quit` sets `$E->{quit}` (with a dirty-check unless forced).
@@ -299,7 +299,7 @@ amount of coverage for `RVI::handle_normal` command wiring.
 
 ---
 
-## Core: `Viedit::Core`
+## Core: `Rune::Core`
 
 ### State model (`$E`)
 
@@ -407,7 +407,7 @@ Failures are ignored by design (should not crash the editor).
 
 ---
 
-## UI: `RVI`
+## UI: `RUNE`
 
 ### Terminal control
 
@@ -474,11 +474,11 @@ Cursor column computation:
 
 ---
 
-## Extending rvi safely
+## Extending rune safely
 
 Principles consistent with the current design:
 
-1. **Keep buffer transformations in `Viedit::Core`** so they can be unit-tested.
+1. **Keep buffer transformations in `Rune::Core`** so they can be unit-tested.
 2. **Call `undo_save` before mutations**, and decide whether the change should be
    coalesced (insert burst) or forced-granular (`undo_take` per sub-operation).
 3. **Maintain invariants**: after any operation, ensure cursor and viewport are

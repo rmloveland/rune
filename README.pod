@@ -4,23 +4,23 @@
 
 =head1 NAME
 
-rvi (Rich's vi) - a tiny vi-ish terminal editor in one Perl file
+rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl file
 
 =head1 SYNOPSIS
 
   # edit an existing file
-  rvi.pl path/to/file.txt
+  rune.pl path/to/file.txt
 
   # start with an empty buffer
-  rvi.pl
+  rune.pl
 
 =head1 DESCRIPTION
 
-rvi is a small, terminal-only, vi-compatible-in-spirit text editor.
+rune is a small, terminal-only, vi-compatible-in-spirit text editor.
 It implements a proper subset of Vim/vi visual-mode editing (no Ex
 command language, no scripting).
 
-rvi is intentionally minimalist:
+rune is intentionally minimalist:
 
 =over
 
@@ -182,7 +182,7 @@ Paste below (linewise) or paste inserted text (charwise region yank).
 
 =head2 Marks, region selection, and region ops
 
-rvi has a small, non-visual "region" selection that can be used to yank
+rune has a small, non-visual "region" selection that can be used to yank
 or delete a span of text.
 
 =over
@@ -254,7 +254,7 @@ Force a full screen redraw.
 
 Save.
 
-If no filename was provided at startup, rvi prompts for a filename.
+If no filename was provided at startup, rune prompts for a filename.
 For safety, the save-as prompt refuses to overwrite an existing file.
 
 =item q
@@ -269,7 +269,7 @@ Quit without checking modification state.
 
 =head1 CLIPBOARD
 
-Whenever text is yanked or deleted, rvi attempts to copy it to the system
+Whenever text is yanked or deleted, rune attempts to copy it to the system
 clipboard using an external command:
 
 =over
@@ -288,7 +288,7 @@ If no suitable clipboard helper is found, clipboard copy is skipped.
 
 =head1 FILE BEHAVIOR
 
-rvi writes files by creating a temporary file in the same directory and
+rune writes files by creating a temporary file in the same directory and
 then renaming it into place.
 
 =head1 LIMITATIONS
@@ -312,7 +312,7 @@ startup errors.
 
 =head1 AUTHOR
 
-rvi is a small personal editor by Rich Loveland.
+rune is a small personal editor by Rich Loveland.
 
 =head1 LICENSE
 

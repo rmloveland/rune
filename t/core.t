@@ -2,7 +2,7 @@ use strict;
 use warnings;
 use Test::More;
 
-require "./rvi.pl";
+require "./rune.pl";
 
 sub buf { join "\n", @{$_[0]->{lines}} }
 
@@ -16,20 +16,20 @@ sub inv_ok {
 
 # --- Insert burst + undo ---
 {
-    my $E = Viedit::Core::mk_state(lines => ['hello'], cx => 0, cy => 0);
-    Viedit::Core::enter_insert($E, 'before');
+    my $E = Rune::Core::mk_state(lines => ['hello'], cx => 0, cy => 0);
+    Rune::Core::enter_insert($E, 'before');
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::insert_char($E, 'a');
-    Viedit::Core::undo_save($E);    # should NOT overwrite in insert burst
-    Viedit::Core::insert_char($E, 'b');
-    Viedit::Core::insert_char($E, 'c');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'a');
+    Rune::Core::undo_save($E);    # should NOT overwrite in insert burst
+    Rune::Core::insert_char($E, 'b');
+    Rune::Core::insert_char($E, 'c');
 
     is(buf($E), "abchello", "inserted abc at start");
     is_deeply([$E->{cx}, $E->{cy}], [3, 0], "cursor advanced");
     inv_ok($E, "after insert");
 
-    ok(Viedit::Core::undo_restore($E), "undo restore works");
+    ok(Rune::Core::undo_restore($E), "undo restore works");
     is(buf($E), "hello", "undo restored original");
     is_deeply([$E->{cx}, $E->{cy}], [0, 0], "cursor restored");
     is($E->{mode}, 'NORMAL', "undo returns to NORMAL");
@@ -38,9 +38,9 @@ sub inv_ok {
 
 # --- Backspace merge ---
 {
-    my $E = Viedit::Core::mk_state(lines => ['ab', 'cd'], cx => 0, cy => 1);
-    Viedit::Core::undo_save($E);
-    Viedit::Core::backspace($E);
+    my $E = Rune::Core::mk_state(lines => ['ab', 'cd'], cx => 0, cy => 1);
+    Rune::Core::undo_save($E);
+    Rune::Core::backspace($E);
     is(buf($E), "abcd", "backspace at bol merges lines");
     is_deeply([$E->{cy}, $E->{cx}], [0, 2], "cursor at merge point");
     inv_ok($E, "after merge");
@@ -48,9 +48,9 @@ sub inv_ok {
 
 # --- dd on only line (delete_line) ---
 {
-    my $E = Viedit::Core::mk_state(lines => ['x'], cx => 0, cy => 0);
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_line($E);
+    my $E = Rune::Core::mk_state(lines => ['x'], cx => 0, cy => 0);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_line($E);
     is(buf($E), "", "buffer becomes single empty line");
     ok($E->{has_yank}, "line yanked");
     is($E->{yank_line}, "x", "yank contains deleted line");
@@ -60,10 +60,10 @@ sub inv_ok {
 
 # --- paste below ---
 {
-    my $E = Viedit::Core::mk_state(lines => ['one', 'two'], cx => 0, cy => 0);
-    Viedit::Core::yank_line($E);    # yank "one"
-    Viedit::Core::undo_save($E);
-    ok(Viedit::Core::paste_lines_below($E), "paste succeeded");
+    my $E = Rune::Core::mk_state(lines => ['one', 'two'], cx => 0, cy => 0);
+    Rune::Core::yank_line($E);    # yank "one"
+    Rune::Core::undo_save($E);
+    ok(Rune::Core::paste_lines_below($E), "paste succeeded");
     is(buf($E), "one\none\ntwo", "pasted yanked line below");
     is_deeply([$E->{cy}, $E->{cx}], [1, 0], "cursor moved to pasted line");
     inv_ok($E, "after paste");
@@ -71,27 +71,27 @@ sub inv_ok {
 
 # --- search across lines ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aa', 'bb target', 'cc'],
         cx    => 0,
         cy    => 0
     );
-    Viedit::Core::set_last_search($E, "target");
-    ok(Viedit::Core::search_next($E), "search_next found target");
+    Rune::Core::set_last_search($E, "target");
+    ok(Rune::Core::search_next($E), "search_next found target");
     is_deeply([$E->{cy}, $E->{cx}], [1, 3], "cursor at match start");
     inv_ok($E, "after search");
 }
 
 # --- search_next wraps forward ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo', 'x foo', 'y', 'foo z'],
         cy    => 3,
         cx    => 0
     );
-    Viedit::Core::set_last_search($E, 'foo', 1);
+    Rune::Core::set_last_search($E, 'foo', 1);
 
-    my $ok = Viedit::Core::search_next($E);
+    my $ok = Rune::Core::search_next($E);
     ok($ok, "search_next succeeded with wrap");
     is_deeply([$E->{cy}, $E->{cx}], [0, 0], "wrapped to first match");
 }
@@ -99,70 +99,70 @@ sub inv_ok {
 # --- word motions w/b ---
 {
     my $E
-      = Viedit::Core::mk_state(lines => ['aa  bb_cc  dd'], cy => 0, cx => 0);
-    ok(Viedit::Core::move_word_fwd($E), "w moves");
+      = Rune::Core::mk_state(lines => ['aa  bb_cc  dd'], cy => 0, cx => 0);
+    ok(Rune::Core::move_word_fwd($E), "w moves");
     is_deeply([$E->{cy}, $E->{cx}], [0, 4], "to bb_cc");
-    ok(Viedit::Core::move_word_fwd($E), "w moves again");
+    ok(Rune::Core::move_word_fwd($E), "w moves again");
     is_deeply([$E->{cy}, $E->{cx}], [0, 11], "to dd");
-    ok(Viedit::Core::move_word_back($E), "b moves back");
+    ok(Rune::Core::move_word_back($E), "b moves back");
     is_deeply([$E->{cy}, $E->{cx}], [0, 4], "back to bb_cc");
 }
 
 {
-    my $E = Viedit::Core::mk_state(lines => ['aa', '  bb'], cy => 0, cx => 1);
-    ok(Viedit::Core::move_word_fwd($E), "w crosses line");
+    my $E = Rune::Core::mk_state(lines => ['aa', '  bb'], cy => 0, cx => 1);
+    ok(Rune::Core::move_word_fwd($E), "w crosses line");
     is_deeply([$E->{cy}, $E->{cx}], [1, 2], "to bb");
-    ok(Viedit::Core::move_word_back($E), "b crosses line back");
+    ok(Rune::Core::move_word_back($E), "b crosses line back");
     is_deeply([$E->{cy}, $E->{cx}], [0, 0], "to aa");
 }
 
 # --- 'A' appends at end-of-line and enters INSERT ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['abc'],
         cx    => 0,
         cy    => 0,
         mode  => 'NORMAL',
     );
 
-    RVI::handle_normal($E, 'A');
+    RUNE::handle_normal($E, 'A');
     is($E->{mode}, 'INSERT', "A enters INSERT mode");
     is($E->{cx},   3,        "A moves cursor to end of line");
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::insert_char($E, 'X');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'X');
     is($E->{lines}[0], 'abcX', "insertion after A appends at EOL");
 }
 
 # --- 'I' prepends at beginning-of-line and enters INSERT ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['abc'],
         cx    => 3,
         cy    => 0,
         mode  => 'NORMAL',
     );
 
-    RVI::handle_normal($E, 'I');
+    RUNE::handle_normal($E, 'I');
     is($E->{mode}, 'INSERT', "I enters INSERT mode");
     is($E->{cx},   0,        "I moves cursor to beginning of line");
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::insert_char($E, 'X');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'X');
     is($E->{lines}[0], 'Xabc', "insertion after I prepends at BOL");
 }
 
 # --- 'r' replaces character under cursor (vim-style) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['abc'],
         cx    => 1,          # on 'b'
         cy    => 0,
         mode  => 'NORMAL',
     );
 
-    RVI::handle_normal($E, 'r');    # enter replace-pending
-    RVI::handle_normal($E, 'X');    # replace under cursor with X
+    RUNE::handle_normal($E, 'r');    # enter replace-pending
+    RUNE::handle_normal($E, 'X');    # replace under cursor with X
 
     is($E->{lines}[0], 'aXc',    "rX replaces char under cursor");
     is($E->{cx},       1,        "cursor stays in place after replace");
@@ -170,13 +170,13 @@ sub inv_ok {
     ok(!defined $E->{pending}, "pending cleared after replacement");
 
     # undo should revert replacement
-    RVI::handle_normal($E, 'u');
+    RUNE::handle_normal($E, 'u');
     is($E->{lines}[0], 'abc', "u undoes replace");
 }
 
 # --- 'r' at EOL is a no-op (and should not warn/crash) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['abc'],
         cx    => 3,          # one-past-end (EOL insert position)
         cy    => 0,
@@ -186,8 +186,8 @@ sub inv_ok {
     my @warn;
     local $SIG{__WARN__} = sub { push @warn, $_[0] };
 
-    RVI::handle_normal($E, 'r');
-    RVI::handle_normal($E, 'X');
+    RUNE::handle_normal($E, 'r');
+    RUNE::handle_normal($E, 'X');
 
     is($E->{lines}[0], 'abc', "rX at EOL leaves line unchanged");
     is($E->{cx},       3,     "cursor unchanged at EOL");
@@ -199,7 +199,7 @@ sub inv_ok {
 # --- region mark: bounds + normalization ---
 {
     my $E
-      = Viedit::Core::mk_state(lines => ['abcde', 'fghij'], cy => 0, cx => 0,
+      = Rune::Core::mk_state(lines => ['abcde', 'fghij'], cy => 0, cx => 0,
       );
 
     # Mark region from (0,2) to (1,3)
@@ -207,7 +207,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 2};
     $E->{region_point}  = {cy => 1, cx => 3};
 
-    my ($sy, $sx, $ey, $ex) = Viedit::Core::region_bounds($E);
+    my ($sy, $sx, $ey, $ex) = Rune::Core::region_bounds($E);
     is_deeply(
         [$sy, $sx, $ey, $ex],
         [0,   2,   1,   3],
@@ -218,14 +218,14 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 1, cx => 3};
     $E->{region_point}  = {cy => 0, cx => 2};
 
-    ($sy, $sx, $ey, $ex) = Viedit::Core::region_bounds($E);
+    ($sy, $sx, $ey, $ex) = Rune::Core::region_bounds($E);
     is_deeply(
         [$sy, $sx, $ey, $ex],
         [0,   2,   1,   3],
         "region_bounds normalizes reversed endpoints"
     );
 
-    Viedit::Core::clear_region($E);
+    Rune::Core::clear_region($E);
     ok(!$E->{region_active}, "clear_region clears region_active");
     ok(!defined $E->{region_anchor} && !defined $E->{region_point},
         "clear_region clears endpoints");
@@ -233,7 +233,7 @@ sub inv_ok {
 
 # --- region mark + delete (multi-line, charwise) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['abcde', 'fghij', 'klm'],
         cy    => 0,
         cx    => 0,
@@ -244,7 +244,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 2};
     $E->{region_point}  = {cy => 1, cx => 3};
 
-    ok(Viedit::Core::delete_region($E), "delete_region succeeds");
+    ok(Rune::Core::delete_region($E), "delete_region succeeds");
 
     # delete_region yanks first, then deletes, then merges
     is($E->{yank_kind}, 'char',     "delete_region yanks as char");
@@ -262,7 +262,7 @@ sub inv_ok {
 
 # --- region mark + yank (multi-line, charwise) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['abcde', 'fghij', 'klm'],
         cy    => 0,
         cx    => 0,
@@ -272,7 +272,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 2};
     $E->{region_point}  = {cy => 1, cx => 3};
 
-    ok(Viedit::Core::yank_region($E), "yank_region succeeds");
+    ok(Rune::Core::yank_region($E), "yank_region succeeds");
     is($E->{yank_kind}, 'char',     "yank_region sets yank_kind=char");
     is($E->{yank_text}, "cde\nfgh", "yank_region yanks expected text");
     ok($E->{has_yank}, "has_yank set");
@@ -290,33 +290,33 @@ sub inv_ok {
 
 # --- multi-level undo ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => [''],
         cy    => 0,
         cx    => 0,
         mode  => 'NORMAL'
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::insert_char($E, 'a');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'a');
     is($E->{lines}[0], 'a', "after edit 1");
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::insert_char($E, 'b');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'b');
     is($E->{lines}[0], 'ab', "after edit 2");
 
-    ok(Viedit::Core::undo_restore($E), "undo step 2");
+    ok(Rune::Core::undo_restore($E), "undo step 2");
     is($E->{lines}[0], 'a', "back to step 1");
 
-    ok(Viedit::Core::undo_restore($E), "undo step 1");
+    ok(Rune::Core::undo_restore($E), "undo step 1");
     is($E->{lines}[0], '', "back to original");
 
-    ok(!Viedit::Core::undo_restore($E), "no more undo");
+    ok(!Rune::Core::undo_restore($E), "no more undo");
 }
 
 # --- multi-level undo: deeper stack unwind ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => [''],
         cy    => 0,
         cx    => 0,
@@ -325,29 +325,29 @@ sub inv_ok {
 
     # Build 5 undo points, each adds one char
     for my $ch (qw/a b c d e/) {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::insert_char($E, $ch);
+        Rune::Core::undo_save($E);
+        Rune::Core::insert_char($E, $ch);
     }
     is($E->{lines}[0], 'abcde', "built up abcde");
 
     # Unwind fully
-    ok(Viedit::Core::undo_restore($E), "undo 1");
+    ok(Rune::Core::undo_restore($E), "undo 1");
     is($E->{lines}[0], 'abcd', "after undo 1");
-    ok(Viedit::Core::undo_restore($E), "undo 2");
+    ok(Rune::Core::undo_restore($E), "undo 2");
     is($E->{lines}[0], 'abc', "after undo 2");
-    ok(Viedit::Core::undo_restore($E), "undo 3");
+    ok(Rune::Core::undo_restore($E), "undo 3");
     is($E->{lines}[0], 'ab', "after undo 3");
-    ok(Viedit::Core::undo_restore($E), "undo 4");
+    ok(Rune::Core::undo_restore($E), "undo 4");
     is($E->{lines}[0], 'a', "after undo 4");
-    ok(Viedit::Core::undo_restore($E), "undo 5");
+    ok(Rune::Core::undo_restore($E), "undo 5");
     is($E->{lines}[0], '', "after undo 5");
 
-    ok(!Viedit::Core::undo_restore($E), "no more undo at bottom");
+    ok(!Rune::Core::undo_restore($E), "no more undo at bottom");
 }
 
 # --- multi-level undo: cursor + multi-line restoration ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['one', 'two', 'three'],
         cy    => 0,
         cx    => 0,
@@ -357,9 +357,9 @@ sub inv_ok {
     # Step 1: move cursor and delete a char
     $E->{cy} = 1;
     $E->{cx} = 1;
-    Viedit::Core::clamp_cursor($E);
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_char_under($E);    # "two" -> "to"
+    Rune::Core::clamp_cursor($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_char_under($E);    # "two" -> "to"
     is_deeply(
         [$E->{lines}[1], $E->{cy}, $E->{cx}],
         ['to',           1,        1],
@@ -369,31 +369,31 @@ sub inv_ok {
     # Step 2: delete line 0
     $E->{cy} = 0;
     $E->{cx} = 0;
-    Viedit::Core::clamp_cursor($E);
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_line($E);          # remove "one"
+    Rune::Core::clamp_cursor($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_line($E);          # remove "one"
     is_deeply($E->{lines}, ['to', 'three'], "after step 2");
 
     # Step 3: paste below (linewise) twice to grow buffer
     $E->{cy} = 0;
     $E->{cx} = 0;
-    Viedit::Core::clamp_cursor($E);
-    Viedit::Core::undo_save($E);
-    Viedit::Core::paste_lines_below($E, 2);
+    Rune::Core::clamp_cursor($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::paste_lines_below($E, 2);
     ok(@{$E->{lines}} >= 2, "after step 3 buffer grew");
 
     # Undo step 3
-    ok(Viedit::Core::undo_restore($E), "undo step 3");
+    ok(Rune::Core::undo_restore($E), "undo step 3");
     is_deeply($E->{lines}, ['to', 'three'], "restored after undo 3");
 
     # Undo step 2
-    ok(Viedit::Core::undo_restore($E), "undo step 2");
+    ok(Rune::Core::undo_restore($E), "undo step 2");
     is_deeply($E->{lines}, ['one', 'to', 'three'], "restored after undo 2");
     is_deeply([$E->{cy}, $E->{cx}],
         [0, 0], "cursor restored to step-2 snapshot");
 
     # Undo step 1
-    ok(Viedit::Core::undo_restore($E), "undo step 1");
+    ok(Rune::Core::undo_restore($E), "undo step 1");
     is_deeply($E->{lines}, ['one', 'two', 'three'],
         "restored original lines");
     is_deeply([$E->{cy}, $E->{cx}],
@@ -402,31 +402,31 @@ sub inv_ok {
 
 # --- undo coalescing: insert burst is one undo step ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => [''],
         cy    => 0,
         cx    => 0,
         mode  => 'INSERT',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::insert_char($E, 'a');
-    Viedit::Core::undo_save($E);    # should be ignored (still in burst)
-    Viedit::Core::insert_char($E, 'b');
-    Viedit::Core::undo_save($E);    # ignored
-    Viedit::Core::insert_char($E, 'c');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'a');
+    Rune::Core::undo_save($E);    # should be ignored (still in burst)
+    Rune::Core::insert_char($E, 'b');
+    Rune::Core::undo_save($E);    # ignored
+    Rune::Core::insert_char($E, 'c');
 
     is($E->{lines}[0], 'abc', "typed abc in one insert burst");
 
-    ok(Viedit::Core::undo_restore($E), "undo restores burst");
+    ok(Rune::Core::undo_restore($E), "undo restores burst");
     is($E->{lines}[0], '', "burst undone in one step");
 
-    ok(!Viedit::Core::undo_restore($E), "no extra undo entries from burst");
+    ok(!Rune::Core::undo_restore($E), "no extra undo entries from burst");
 }
 
 # --- mark 'm' pushes jumpstack (for C-x C-x region anchor) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => ['aaa', 'bbb', 'ccc'],
         cy     => 1,
         cx     => 2,
@@ -440,7 +440,7 @@ sub inv_ok {
     $E->{jumpstack} = [];
     $E->{last_jump} = undef;
 
-    RVI::handle_normal($E, 'm');
+    RUNE::handle_normal($E, 'm');
 
     is(scalar @{$E->{jumpstack}}, 1, "m pushes one entry onto jumpstack");
     is_deeply(
@@ -459,7 +459,7 @@ sub inv_ok {
 
 # --- horizontal scrolling: ensure_cursor_visible maintains left viewport ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['0123456789ABCDEFGHIJ'],
         cy    => 0,
         cx    => 0,
@@ -472,33 +472,33 @@ sub inv_ok {
     $E->{cols} = 10;    # text width becomes (cols-1)=9
     $E->{rows} = 5;
 
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     is($E->{left}, 0, "left stays 0 at cx=0");
 
     $E->{cx} = 8;
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     is($E->{left}, 0, "left stays 0 when cursor still fits (cx=8)");
 
     $E->{cx} = 9;
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     is($E->{left}, 1, "left scrolls right when cursor hits edge (cx=9)");
 
     $E->{cx} = 15;
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     is($E->{left}, 7, "left scrolls to keep cursor visible (cx=15)");
 
     $E->{cx} = 6;
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     is($E->{left}, 6, "left scrolls back when cursor moves left of viewport");
 
     $E->{cx} = 0;
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     is($E->{left}, 0, "left returns to 0 when cursor returns to start");
 }
 
 # --- undo restores left (horizontal scroll position) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['0123456789ABCDEFGHIJ'],
         cy    => 0,
         cx    => 15,
@@ -509,20 +509,20 @@ sub inv_ok {
     $E->{cols} = 10;
     $E->{rows} = 5;
 
-    Viedit::Core::undo_save($E);
+    Rune::Core::undo_save($E);
 
     # Move somewhere else and force a different left.
     $E->{cx} = 3;
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     is_deeply([$E->{cx}, $E->{left}], [3, 3], "moved left viewport");
 
-    ok(Viedit::Core::undo_restore($E), "undo_restore works");
+    ok(Rune::Core::undo_restore($E), "undo_restore works");
     is_deeply([$E->{cx}, $E->{left}], [15, 7], "undo restores cx and left");
 }
 
 # --- jump_back restores left (horizontal scroll position) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => ['0123456789ABCDEFGHIJ'],
         cy     => 0,
         cx     => 15,
@@ -535,12 +535,12 @@ sub inv_ok {
     $E->{jumpstack} = [];
     $E->{last_jump} = undef;
 
-    Viedit::Core::push_jump($E);
+    Rune::Core::push_jump($E);
 
     $E->{cx}   = 0;
     $E->{left} = 0;
 
-    ok(Viedit::Core::jump_back($E), "jump_back works");
+    ok(Rune::Core::jump_back($E), "jump_back works");
     is_deeply(
         [$E->{cy}, $E->{cx}, $E->{left}],
         [0,        15,       7],
@@ -552,7 +552,7 @@ sub inv_ok {
 # Fails with naive horizontal slice:
 #   substr($line, $left, ...)  # warns "substr outside of string" when $left > length($line)
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['0123456789ABCDEFGHIJ', 'x'],
         cy    => 0,
         cx    => 20,                              # far right on the long line
@@ -565,7 +565,7 @@ sub inv_ok {
     $E->{cols} = 10;    # text width => 9 (matches render's (cols-1) behavior)
     $E->{rows} = 4;     # renders 3 text rows, so the short line is visible
 
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
     ok($E->{left} > 0, "precondition: left is non-zero");
 
     my @warn;
@@ -573,13 +573,14 @@ sub inv_ok {
 
     # Avoid depending on the real TTY size during tests.
     no warnings 'redefine';
-    local *RVI::term_update_size = sub { };
+    no warnings 'once';
+    local *RUNE::term_update_size = sub { };
 
     # Silence render's ANSI output.
     local *STDOUT;
     open STDOUT, '>', \my $junk or die "open STDOUT: $!";
 
-    RVI::render($E);
+    RUNE::render($E);
 
     is_deeply(\@warn, [],
         "render emits no warnings when scrolled past shorter lines");
@@ -587,15 +588,15 @@ sub inv_ok {
 
 # --- 'J' joins current line with the line below ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello', 'world'],
         cy    => 0,
         cx    => 2,
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::join_line($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::join_line($E);
 
     is($E->{lines}[0],        'hello world', "J joins lines with a space");
     is(scalar @{$E->{lines}}, 1,             "J reduces line count by one");
@@ -607,14 +608,14 @@ sub inv_ok {
 
 # --- 'J' on last line is a no-op ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['only line'],
         cy    => 0,
         cx    => 0,
         mode  => 'NORMAL',
     );
 
-    my $ok = Viedit::Core::join_line($E);
+    my $ok = Rune::Core::join_line($E);
     ok(!$ok, "J on last line returns false");
     is($E->{lines}[0],        'only line', "line unchanged when J is no-op");
     is(scalar @{$E->{lines}}, 1,           "line count unchanged");
@@ -622,15 +623,15 @@ sub inv_ok {
 
 # --- 'J' strips leading whitespace from the joined line ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo', '   bar'],
         cy    => 0,
         cx    => 0,
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::join_line($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::join_line($E);
 
     is($E->{lines}[0], 'foo bar',
         "J strips leading whitespace from second line");
@@ -638,14 +639,14 @@ sub inv_ok {
 
 # --- 'J' via handle_normal ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aaa', 'bbb'],
         cy    => 0,
         cx    => 1,
         mode  => 'NORMAL',
     );
 
-    RVI::handle_normal($E, 'J');
+    RUNE::handle_normal($E, 'J');
 
     is($E->{lines}[0], 'aaa bbb', "J command via handle_normal works");
     is($E->{mode},     'NORMAL',  "J stays in NORMAL mode");
@@ -653,7 +654,7 @@ sub inv_ok {
 
 # --- 'yy' then 'p' pastes the yanked line, not a previous region yank ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aaa', 'bbb', 'ccc'],
         cy    => 0,
         cx    => 0,
@@ -664,8 +665,8 @@ sub inv_ok {
     $E->{region_active} = 1;
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 2};
-    Viedit::Core::yank_region($E);
-    Viedit::Core::clear_region($E);
+    Rune::Core::yank_region($E);
+    Rune::Core::clear_region($E);
 
     is($E->{yank_kind}, 'char',
         "precondition: region yank set yank_kind to char");
@@ -673,12 +674,12 @@ sub inv_ok {
 
     # Now yank line 1 ('bbb') with yy
     $E->{cy} = 1;
-    Viedit::Core::yank_line($E);
+    Rune::Core::yank_line($E);
 
     # Paste with p - should paste 'bbb', not 'aa'
     $E->{cy} = 2;    # on 'ccc'
-    Viedit::Core::undo_save($E);
-    Viedit::Core::paste_lines_below($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::paste_lines_below($E);
 
     is_deeply(
         $E->{lines},
@@ -689,7 +690,7 @@ sub inv_ok {
 
 # --- '!' runs shell command on region, replaces region with output ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aaa', 'ccc', 'bbb', 'ddd'],
         cy    => 0,
         cx    => 0,
@@ -702,8 +703,8 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 1, cx => 0};
     $E->{region_point}  = {cy => 3, cx => 0};    # up to (not including) 'ddd'
 
-    Viedit::Core::undo_save($E);
-    my $ok = Viedit::Core::shell_on_region($E, 'sort');
+    Rune::Core::undo_save($E);
+    my $ok = Rune::Core::shell_on_region($E, 'sort');
 
     ok($ok, "shell_on_region returns true on success");
     is_deeply(
@@ -715,7 +716,7 @@ sub inv_ok {
     ok(!$E->{region_active}, "region cleared after shell_on_region");
 
     # Undo should restore original
-    ok(Viedit::Core::undo_restore($E), "undo works after shell_on_region");
+    ok(Rune::Core::undo_restore($E), "undo works after shell_on_region");
     is_deeply(
         $E->{lines},
         ['aaa', 'ccc', 'bbb', 'ddd'],
@@ -725,7 +726,7 @@ sub inv_ok {
 
 # --- '!' with no region active is a no-op ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello'],
         cy    => 0,
         cx    => 0,
@@ -734,7 +735,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    my $ok = Viedit::Core::shell_on_region($E, 'sort');
+    my $ok = Rune::Core::shell_on_region($E, 'sort');
 
     ok(!$ok, "shell_on_region returns false when no region active");
     is_deeply($E->{lines}, ['hello'], "buffer unchanged when no region");
@@ -742,7 +743,7 @@ sub inv_ok {
 
 # --- '!' replaces with stderr on command failure (and undo works) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aaa', 'bbb', 'ccc'],
         cy    => 0,
         cx    => 0,
@@ -754,9 +755,9 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 1, cx => 0};
     $E->{region_point}  = {cy => 2, cx => 0};
 
-    Viedit::Core::undo_save($E);
+    Rune::Core::undo_save($E);
     my $ok
-      = Viedit::Core::shell_on_region($E, 'sh -c "echo error >&2; exit 1"');
+      = Rune::Core::shell_on_region($E, 'sh -c "echo error >&2; exit 1"');
 
     ok($ok,
         "shell_on_region returns true even on command failure (we replaced with stderr)"
@@ -764,7 +765,7 @@ sub inv_ok {
     like($E->{lines}[1], qr/error/, "stderr output appears in buffer");
 
     # Undo should restore
-    ok(Viedit::Core::undo_restore($E), "undo works after failed command");
+    ok(Rune::Core::undo_restore($E), "undo works after failed command");
     is_deeply(
         $E->{lines},
         ['aaa', 'bbb', 'ccc'],
@@ -774,7 +775,7 @@ sub inv_ok {
 
 # --- '!' via handle_normal with region active ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world'],
         cy    => 0,
         cx    => 0,
@@ -788,9 +789,9 @@ sub inv_ok {
 
     # Mock prompt to return our command
     no warnings 'redefine';
-    local *RVI::prompt = sub { return 'tr a-z A-Z' };
+    local *RUNE::prompt = sub { return 'tr a-z A-Z' };
 
-    RVI::handle_normal($E, '!');
+    RUNE::handle_normal($E, '!');
 
     is($E->{lines}[0], 'HELLO world',
         "! command via handle_normal transforms region");
@@ -799,7 +800,7 @@ sub inv_ok {
 
 # --- '!' on single-line partial region ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world'],
         cy    => 0,
         cx    => 0,
@@ -811,8 +812,8 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 6};
     $E->{region_point}  = {cy => 0, cx => 11};
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::shell_on_region($E, 'tr a-z A-Z');
+    Rune::Core::undo_save($E);
+    Rune::Core::shell_on_region($E, 'tr a-z A-Z');
 
     is($E->{lines}[0], 'hello WORLD', "partial line region transformed");
     is_deeply([$E->{cy}, $E->{cx}],
@@ -821,7 +822,7 @@ sub inv_ok {
 
 # --- '!' region spans multiple lines, output is single line ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aaa', 'bbb', 'ccc', 'ddd'],
         cy    => 0,
         cx    => 0,
@@ -833,10 +834,10 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 1, cx => 1};    # after first 'b'
     $E->{region_point}  = {cy => 2, cx => 2};    # after first two 'c's
 
-    Viedit::Core::undo_save($E);
+    Rune::Core::undo_save($E);
 
     # wc -c counts characters; "bb\ncc" = 5 chars (including newline)
-    Viedit::Core::shell_on_region($E, 'wc -c | tr -d " \n"');
+    Rune::Core::shell_on_region($E, 'wc -c | tr -d " \n"');
 
     # Original: 'aaa', 'bbb', 'ccc', 'ddd'
     # Region "bb\ncc" (5 chars) replaced with "5"
@@ -850,7 +851,7 @@ sub inv_ok {
 
 # --- '!' region is single line, output is multiple lines ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['one:two:three'],
         cy    => 0,
         cx    => 0,
@@ -862,8 +863,8 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 13};
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::shell_on_region($E, 'tr ":" "\n"');
+    Rune::Core::undo_save($E);
+    Rune::Core::shell_on_region($E, 'tr ":" "\n"');
 
     # "one:two:three" becomes "one\ntwo\nthree"
     is_deeply(
@@ -875,7 +876,7 @@ sub inv_ok {
 
 # --- '!' with empty region (anchor == point) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello'],
         cy    => 0,
         cx    => 0,
@@ -886,10 +887,10 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 2};
     $E->{region_point}  = {cy => 0, cx => 2};    # same as anchor
 
-    Viedit::Core::undo_save($E);
+    Rune::Core::undo_save($E);
 
     # echo adds a newline to empty input
-    Viedit::Core::shell_on_region($E, 'cat');
+    Rune::Core::shell_on_region($E, 'cat');
 
     is($E->{lines}[0], 'hello',
         "empty region with cat leaves buffer unchanged");
@@ -897,7 +898,7 @@ sub inv_ok {
 
 # --- '!' output contains trailing newline (kept verbatim) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['XXX'],
         cy    => 0,
         cx    => 0,
@@ -908,10 +909,10 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 3};
 
-    Viedit::Core::undo_save($E);
+    Rune::Core::undo_save($E);
 
     # echo outputs "hi\n"
-    Viedit::Core::shell_on_region($E, 'echo hi');
+    Rune::Core::shell_on_region($E, 'echo hi');
 
     # "XXX" replaced with "hi\n", which splits into ['hi', '']
     is_deeply(
@@ -923,7 +924,7 @@ sub inv_ok {
 
 # --- '!' with reversed region (point before anchor) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['abcdef'],
         cy    => 0,
         cx    => 0,
@@ -935,8 +936,8 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 5};
     $E->{region_point}  = {cy => 0, cx => 2};
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::shell_on_region($E, 'tr a-z A-Z');
+    Rune::Core::undo_save($E);
+    Rune::Core::shell_on_region($E, 'tr a-z A-Z');
 
     # Should normalize and transform "cde" -> "CDE"
     is($E->{lines}[0], 'abCDEf', "reversed region handled correctly");
@@ -944,7 +945,7 @@ sub inv_ok {
 
 # --- '!' command produces no output (region deleted) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aaa', 'DELETE ME', 'bbb'],
         cy    => 0,
         cx    => 0,
@@ -955,14 +956,14 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 1, cx => 0};
     $E->{region_point}  = {cy => 2, cx => 0};
 
-    Viedit::Core::undo_save($E);
+    Rune::Core::undo_save($E);
 
     # Command that produces no output
-    Viedit::Core::shell_on_region($E, 'true');
+    Rune::Core::shell_on_region($E, 'true');
 
     is_deeply($E->{lines}, ['aaa', 'bbb'], "empty output deletes region");
 
-    ok(Viedit::Core::undo_restore($E), "can undo empty output replacement");
+    ok(Rune::Core::undo_restore($E), "can undo empty output replacement");
     is_deeply(
         $E->{lines},
         ['aaa', 'DELETE ME', 'bbb'],
@@ -972,7 +973,7 @@ sub inv_ok {
 
 # --- '!' on region spanning entire buffer ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['cherry', 'apple', 'banana'],
         cy    => 0,
         cx    => 0,
@@ -983,8 +984,8 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 2, cx => 6};    # end of "banana"
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::shell_on_region($E, 'sort');
+    Rune::Core::undo_save($E);
+    Rune::Core::shell_on_region($E, 'sort');
 
 # "cherry\napple\nbanana" sorted = "apple\nbanana\ncherry\n" (sort adds trailing newline)
     is_deeply(
@@ -997,7 +998,7 @@ sub inv_ok {
 
 # --- '!' with command that doesn't exist ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['keep me'],
         cy    => 0,
         cx    => 0,
@@ -1008,20 +1009,20 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 7};
 
-    Viedit::Core::undo_save($E);
-    my $ok = Viedit::Core::shell_on_region($E, 'nonexistent_command_12345');
+    Rune::Core::undo_save($E);
+    my $ok = Rune::Core::shell_on_region($E, 'nonexistent_command_12345');
 
 # Should still return true (we replace with stderr), but buffer gets error message
     ok($ok, "shell_on_region returns true even for nonexistent command");
 
     # Undo should restore
-    ok(Viedit::Core::undo_restore($E), "can undo after bad command");
+    ok(Rune::Core::undo_restore($E), "can undo after bad command");
     is($E->{lines}[0], 'keep me', "undo restores original after bad command");
 }
 
 # --- '!' region at end of buffer (edge case for bounds) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['first', 'last'],
         cy    => 0,
         cx    => 0,
@@ -1032,8 +1033,8 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 1, cx => 0};
     $E->{region_point}  = {cy => 1, cx => 4};    # "last"
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::shell_on_region($E, 'tr a-z A-Z');
+    Rune::Core::undo_save($E);
+    Rune::Core::shell_on_region($E, 'tr a-z A-Z');
 
     is_deeply($E->{lines}, ['first', 'LAST'],
         "region at end of buffer works");
@@ -1042,7 +1043,7 @@ sub inv_ok {
 
 # --- '%' replaces all instances in region ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo bar foo', 'baz foo qux', 'foo end'],
         cy    => 0,
         cx    => 0,
@@ -1054,7 +1055,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 2, cx => 7};
 
-    my $count = Viedit::Core::replace_in_region($E, 'foo', 'XXX');
+    my $count = Rune::Core::replace_in_region($E, 'foo', 'XXX');
 
     is($count, 4, "replace_in_region returns count of replacements");
     is_deeply(
@@ -1068,7 +1069,7 @@ sub inv_ok {
 
 # --- '%' undo is granular (one undo per replacement) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aa bb aa'],
         cy    => 0,
         cx    => 0,
@@ -1079,23 +1080,23 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 8};
 
-    my $count = Viedit::Core::replace_in_region($E, 'aa', 'ZZ');
+    my $count = Rune::Core::replace_in_region($E, 'aa', 'ZZ');
 
     is($count,         2,          "two replacements made");
     is($E->{lines}[0], 'ZZ bb ZZ', "both 'aa' replaced with 'ZZ'");
 
     # Undo first replacement (the last one that was made)
-    ok(Viedit::Core::undo_restore($E), "undo 1 works");
+    ok(Rune::Core::undo_restore($E), "undo 1 works");
     is($E->{lines}[0], 'ZZ bb aa', "first undo restores last replacement");
 
     # Undo second replacement
-    ok(Viedit::Core::undo_restore($E), "undo 2 works");
+    ok(Rune::Core::undo_restore($E), "undo 2 works");
     is($E->{lines}[0], 'aa bb aa', "second undo restores original");
 }
 
 # --- '%' with no matches returns 0, buffer unchanged ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world'],
         cy    => 0,
         cx    => 0,
@@ -1106,7 +1107,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 11};
 
-    my $count = Viedit::Core::replace_in_region($E, 'xyz', 'ZZZ');
+    my $count = Rune::Core::replace_in_region($E, 'xyz', 'ZZZ');
 
     is($count,         0, "replace_in_region returns 0 when no matches");
     is($E->{lines}[0], 'hello world', "buffer unchanged when no matches");
@@ -1114,7 +1115,7 @@ sub inv_ok {
 
 # --- '%' with no region active returns 0 ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo foo'],
         cy    => 0,
         cx    => 0,
@@ -1123,7 +1124,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    my $count = Viedit::Core::replace_in_region($E, 'foo', 'bar');
+    my $count = Rune::Core::replace_in_region($E, 'foo', 'bar');
 
     is($count, 0, "replace_in_region returns 0 when no region active");
     is($E->{lines}[0], 'foo foo', "buffer unchanged when no region");
@@ -1131,7 +1132,7 @@ sub inv_ok {
 
 # --- '%' only replaces within region bounds ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo', 'foo', 'foo', 'foo'],
         cy    => 0,
         cx    => 0,
@@ -1143,7 +1144,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 1, cx => 0};
     $E->{region_point}  = {cy => 3, cx => 0}; # up to but not including line 3
 
-    my $count = Viedit::Core::replace_in_region($E, 'foo', 'bar');
+    my $count = Rune::Core::replace_in_region($E, 'foo', 'bar');
 
     is($count, 2, "only matches within region replaced");
     is_deeply(
@@ -1155,7 +1156,7 @@ sub inv_ok {
 
 # --- '%' partial line region only replaces within bounds ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['aa-aa-aa-aa'],
         cy    => 0,
         cx    => 0,
@@ -1167,7 +1168,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 2};
     $E->{region_point}  = {cy => 0, cx => 9};
 
-    my $count = Viedit::Core::replace_in_region($E, 'aa', 'XX');
+    my $count = Rune::Core::replace_in_region($E, 'aa', 'XX');
 
     is($count,         2, "only matches within partial region replaced");
     is($E->{lines}[0], 'aa-XX-XX-aa', "aa outside region bounds unchanged");
@@ -1175,7 +1176,7 @@ sub inv_ok {
 
 # --- '%' with empty search string returns 0 ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello'],
         cy    => 0,
         cx    => 0,
@@ -1186,7 +1187,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 5};
 
-    my $count = Viedit::Core::replace_in_region($E, '', 'X');
+    my $count = Rune::Core::replace_in_region($E, '', 'X');
 
     is($count,         0,       "empty search string returns 0");
     is($E->{lines}[0], 'hello', "buffer unchanged with empty search");
@@ -1194,7 +1195,7 @@ sub inv_ok {
 
 # --- '%' replacement string can be empty (deletion) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo-bar-foo'],
         cy    => 0,
         cx    => 0,
@@ -1205,7 +1206,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 11};
 
-    my $count = Viedit::Core::replace_in_region($E, '-', '');
+    my $count = Rune::Core::replace_in_region($E, '-', '');
 
     is($count,         2,           "replacement with empty string works");
     is($E->{lines}[0], 'foobarfoo', "dashes deleted");
@@ -1213,7 +1214,7 @@ sub inv_ok {
 
 # --- '%' replacement string can be longer than search ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['a b a'],
         cy    => 0,
         cx    => 0,
@@ -1224,7 +1225,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 5};
 
-    my $count = Viedit::Core::replace_in_region($E, 'a', 'AAAA');
+    my $count = Rune::Core::replace_in_region($E, 'a', 'AAAA');
 
     is($count,         2,             "longer replacement works");
     is($E->{lines}[0], 'AAAA b AAAA', "short string replaced with longer");
@@ -1232,7 +1233,7 @@ sub inv_ok {
 
 # --- '%' via handle_normal ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['cat and cat'],
         cy    => 0,
         cx    => 0,
@@ -1246,9 +1247,9 @@ sub inv_ok {
     # Mock prompt to return search and replace strings
     my @prompt_responses = ('cat', 'dog');
     no warnings 'redefine';
-    local *RVI::prompt = sub { shift @prompt_responses };
+    local *RUNE::prompt = sub { shift @prompt_responses };
 
-    RVI::handle_normal($E, '%');
+    RUNE::handle_normal($E, '%');
 
     is($E->{lines}[0], 'dog and dog', "% command via handle_normal works");
     ok(!$E->{region_active}, "region cleared after % command");
@@ -1256,7 +1257,7 @@ sub inv_ok {
 
 # --- '%' multi-line region with matches on multiple lines ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['the cat sat', 'on the mat', 'the end'],
         cy    => 0,
         cx    => 0,
@@ -1267,7 +1268,7 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 2, cx => 7};
 
-    my $count = Viedit::Core::replace_in_region($E, 'the', 'a');
+    my $count = Rune::Core::replace_in_region($E, 'the', 'a');
 
     is($count, 3, "three replacements across multiple lines");
     is_deeply(
@@ -1277,49 +1278,49 @@ sub inv_ok {
     );
 
     # Undo all three, one at a time
-    ok(Viedit::Core::undo_restore($E), "undo 1");
+    ok(Rune::Core::undo_restore($E), "undo 1");
     is($E->{lines}[2], 'the end', "last replacement undone");
 
-    ok(Viedit::Core::undo_restore($E), "undo 2");
+    ok(Rune::Core::undo_restore($E), "undo 2");
     is($E->{lines}[1], 'on the mat', "second replacement undone");
 
-    ok(Viedit::Core::undo_restore($E), "undo 3");
+    ok(Rune::Core::undo_restore($E), "undo 3");
     is($E->{lines}[0], 'the cat sat',
         "first replacement undone - back to original");
 }
 
 # --- 'M-d' deletes word forward ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world today'],
         cy    => 0,
         cx    => 0,
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], 'world today',
         "M-d at start deletes first word and space");
     is($E->{cx}, 0, "cursor stays at position 0");
     ok($E->{dirty}, "dirty flag set");
 
-    ok(Viedit::Core::undo_restore($E), "undo works");
+    ok(Rune::Core::undo_restore($E), "undo works");
     is($E->{lines}[0], 'hello world today', "undo restores original");
 }
 
 # --- 'M-d' from middle of word deletes to end of word ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world'],
         cy    => 0,
         cx    => 2,                 # on the first 'l' of 'hello'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], 'heworld',
         "M-d from middle deletes rest of word and space");
@@ -1328,15 +1329,15 @@ sub inv_ok {
 
 # --- 'M-d' at end of line joins with next line's first word ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello', 'world today'],
         cy    => 0,
         cx    => 5,                          # at end of 'hello'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is_deeply($E->{lines}, ['hellotoday'],
         "M-d at EOL deletes into next line");
@@ -1345,15 +1346,15 @@ sub inv_ok {
 
 # --- 'M-d' on last word of buffer ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['only'],
         cy    => 0,
         cx    => 0,
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], '', "M-d on only word leaves empty line");
     is($E->{cx},       0,  "cursor at 0");
@@ -1361,15 +1362,15 @@ sub inv_ok {
 
 # --- 'M-d' skips whitespace then deletes word ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello   world'],
         cy    => 0,
         cx    => 5,                   # after 'hello', before spaces
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], 'hello',
         "M-d from whitespace deletes spaces and word");
@@ -1378,49 +1379,49 @@ sub inv_ok {
 
 # --- 'M-d' via handle_normal ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo bar baz'],
         cy    => 0,
         cx    => 0,
         mode  => 'NORMAL',
     );
 
-    RVI::handle_normal($E, '<M-d>');
+    RUNE::handle_normal($E, '<M-d>');
 
     is($E->{lines}[0], 'bar baz', "M-d via handle_normal works");
 }
 
 # --- 'C-w' deletes word backward ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world today'],
         cy    => 0,
         cx    => 12,                      # at 't' of 'today'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_back($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_back($E);
 
     is($E->{lines}[0], 'hello today', "C-w deletes word before cursor");
     is($E->{cx},       6,             "cursor moves back to where word was");
     ok($E->{dirty}, "dirty flag set");
 
-    ok(Viedit::Core::undo_restore($E), "undo works");
+    ok(Rune::Core::undo_restore($E), "undo works");
     is($E->{lines}[0], 'hello world today', "undo restores original");
 }
 
 # --- 'C-w' from middle of word deletes to start of word ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world'],
         cy    => 0,
         cx    => 8,                 # on 'r' of 'world'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_back($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_back($E);
 
     is($E->{lines}[0], 'hello rld',
         "C-w from middle deletes to start of word");
@@ -1429,15 +1430,15 @@ sub inv_ok {
 
 # --- 'C-w' at start of line joins with previous line ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world', 'today'],
         cy    => 1,
         cx    => 0,                          # at start of 'today'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_back($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_back($E);
 
     is_deeply($E->{lines}, ['hello today'],
         "C-w at BOL deletes into previous line");
@@ -1447,15 +1448,15 @@ sub inv_ok {
 
 # --- 'C-w' on first word of buffer ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['only'],
         cy    => 0,
         cx    => 4,          # at end of 'only'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_back($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_back($E);
 
     is($E->{lines}[0], '', "C-w on only word leaves empty line");
     is($E->{cx},       0,  "cursor at 0");
@@ -1463,15 +1464,15 @@ sub inv_ok {
 
 # --- 'C-w' skips whitespace then deletes word ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello   world'],
         cy    => 0,
         cx    => 8,                   # on 'w' of 'world', after spaces
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_back($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_back($E);
 
     is($E->{lines}[0], 'world', "C-w skips spaces and deletes previous word");
     is($E->{cx},       0,       "cursor at start");
@@ -1479,28 +1480,28 @@ sub inv_ok {
 
 # --- 'C-w' via handle_normal ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo bar baz'],
         cy    => 0,
         cx    => 11,                # at end
         mode  => 'NORMAL',
     );
 
-    RVI::handle_normal($E, '<C-w>');
+    RUNE::handle_normal($E, '<C-w>');
 
     is($E->{lines}[0], 'foo bar ', "C-w via handle_normal works");
 }
 
 # --- 'C-w' at position 0 of first line is no-op ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello'],
         cy    => 0,
         cx    => 0,
         mode  => 'NORMAL',
     );
 
-    my $ok = Viedit::Core::delete_word_back($E);
+    my $ok = Rune::Core::delete_word_back($E);
 
     ok(!$ok, "C-w at start of buffer returns false");
     is($E->{lines}[0], 'hello', "buffer unchanged");
@@ -1508,14 +1509,14 @@ sub inv_ok {
 
 # --- 'M-d' at end of last line is no-op ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello'],
         cy    => 0,
         cx    => 5,
         mode  => 'NORMAL',
     );
 
-    my $ok = Viedit::Core::delete_word_fwd($E);
+    my $ok = Rune::Core::delete_word_fwd($E);
 
     ok(!$ok, "M-d at end of buffer returns false");
     is($E->{lines}[0], 'hello', "buffer unchanged");
@@ -1523,15 +1524,15 @@ sub inv_ok {
 
 # --- 'M-d' on punctuation deletes punctuation run ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello;;; world'],
         cy    => 0,
         cx    => 5,                    # on first ';'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], 'helloworld',
         "M-d on punctuation deletes punctuation and trailing space");
@@ -1540,15 +1541,15 @@ sub inv_ok {
 
 # --- 'M-d' on single punctuation char ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo; bar'],
         cy    => 0,
         cx    => 3,              # on ';'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], 'foobar',
         "M-d on single punctuation deletes it and trailing space");
@@ -1556,15 +1557,15 @@ sub inv_ok {
 
 # --- 'M-d' from whitespace before punctuation ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello  ;; world'],
         cy    => 0,
         cx    => 5,                     # on first space after 'hello'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], 'hello world',
         "M-d from whitespace deletes spaces and punctuation");
@@ -1572,30 +1573,30 @@ sub inv_ok {
 
 # --- 'M-d' mixed punctuation and words ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['a->b->c'],
         cy    => 0,
         cx    => 1,             # on '-'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_fwd($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_fwd($E);
 
     is($E->{lines}[0], 'ab->c', "M-d on -> deletes punctuation run only");
 }
 
 # --- 'C-w' on punctuation deletes punctuation run backward ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello;;; world'],
         cy    => 0,
         cx    => 8,                    # on space after ';;;'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_back($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_back($E);
 
     is($E->{lines}[0], 'hello world',
         "C-w before punctuation deletes punctuation run");
@@ -1604,15 +1605,15 @@ sub inv_ok {
 
 # --- 'C-w' from middle of punctuation run ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo!!! bar'],
         cy    => 0,
         cx    => 5,                # on third '!'
         mode  => 'NORMAL',
     );
 
-    Viedit::Core::undo_save($E);
-    Viedit::Core::delete_word_back($E);
+    Rune::Core::undo_save($E);
+    Rune::Core::delete_word_back($E);
 
     is($E->{lines}[0], 'foo! bar',
         "C-w from middle of punctuation deletes back to word");
@@ -1620,7 +1621,7 @@ sub inv_ok {
 
 # --- PageDown should NOT push to jumpstack ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => [('line') x 100],    # 100 lines
         cy     => 0,
         cx     => 0,
@@ -1636,14 +1637,14 @@ sub inv_ok {
     $E->{last_jump} = undef;
 
     # Set a mark at line 0
-    RVI::handle_normal($E, 'm');
+    RUNE::handle_normal($E, 'm');
     is(scalar @{$E->{jumpstack}}, 1, "m pushes to jumpstack");
     is($E->{jumpstack}[0]{cy},    0, "mark is at line 0");
 
     # PageDown multiple times
-    RVI::handle_normal($E, '<PGDN>');
-    RVI::handle_normal($E, '<PGDN>');
-    RVI::handle_normal($E, '<PGDN>');
+    RUNE::handle_normal($E, '<PGDN>');
+    RUNE::handle_normal($E, '<PGDN>');
+    RUNE::handle_normal($E, '<PGDN>');
 
     is(scalar @{$E->{jumpstack}}, 1, "PageDown does NOT push to jumpstack");
     is($E->{jumpstack}[0]{cy},    0, "original mark still at line 0");
@@ -1652,7 +1653,7 @@ sub inv_ok {
 
 # --- PageUp should NOT push to jumpstack ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => [('line') x 100],
         cy     => 99,
         cx     => 0,
@@ -1668,14 +1669,14 @@ sub inv_ok {
     $E->{last_jump} = undef;
 
     # Set a mark at line 99
-    RVI::handle_normal($E, 'm');
+    RUNE::handle_normal($E, 'm');
     is(scalar @{$E->{jumpstack}}, 1,  "m pushes to jumpstack");
     is($E->{jumpstack}[0]{cy},    99, "mark is at line 99");
 
     # PageUp multiple times
-    RVI::handle_normal($E, '<PGUP>');
-    RVI::handle_normal($E, '<PGUP>');
-    RVI::handle_normal($E, '<PGUP>');
+    RUNE::handle_normal($E, '<PGUP>');
+    RUNE::handle_normal($E, '<PGUP>');
+    RUNE::handle_normal($E, '<PGUP>');
 
     is(scalar @{$E->{jumpstack}}, 1,  "PageUp does NOT push to jumpstack");
     is($E->{jumpstack}[0]{cy},    99, "original mark still at line 99");
@@ -1684,7 +1685,7 @@ sub inv_ok {
 
 # --- Space (page down alias) should NOT push to jumpstack ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => [('line') x 100],
         cy     => 0,
         cx     => 0,
@@ -1699,16 +1700,16 @@ sub inv_ok {
     $E->{jumpstack} = [];
     $E->{last_jump} = undef;
 
-    RVI::handle_normal($E, 'm');
-    RVI::handle_normal($E, ' ');
-    RVI::handle_normal($E, ' ');
+    RUNE::handle_normal($E, 'm');
+    RUNE::handle_normal($E, ' ');
+    RUNE::handle_normal($E, ' ');
 
     is(scalar @{$E->{jumpstack}}, 1, "Space does NOT push to jumpstack");
 }
 
 # --- C-F (page down alias) should NOT push to jumpstack ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => [('line') x 100],
         cy     => 0,
         cx     => 0,
@@ -1723,16 +1724,16 @@ sub inv_ok {
     $E->{jumpstack} = [];
     $E->{last_jump} = undef;
 
-    RVI::handle_normal($E, 'm');
-    RVI::handle_normal($E, '<C-F>');
-    RVI::handle_normal($E, '<C-F>');
+    RUNE::handle_normal($E, 'm');
+    RUNE::handle_normal($E, '<C-F>');
+    RUNE::handle_normal($E, '<C-F>');
 
     is(scalar @{$E->{jumpstack}}, 1, "C-F does NOT push to jumpstack");
 }
 
 # --- C-B (page up alias) should NOT push to jumpstack ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => [('line') x 100],
         cy     => 99,
         cx     => 0,
@@ -1747,16 +1748,16 @@ sub inv_ok {
     $E->{jumpstack} = [];
     $E->{last_jump} = undef;
 
-    RVI::handle_normal($E, 'm');
-    RVI::handle_normal($E, '<C-B>');
-    RVI::handle_normal($E, '<C-B>');
+    RUNE::handle_normal($E, 'm');
+    RUNE::handle_normal($E, '<C-B>');
+    RUNE::handle_normal($E, '<C-B>');
 
     is(scalar @{$E->{jumpstack}}, 1, "C-B does NOT push to jumpstack");
 }
 
 # --- mark then PageDown then C-x C-x selects from mark, not from PageDown ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines  => [('line') x 100],
         cy     => 0,
         cx     => 0,
@@ -1772,18 +1773,18 @@ sub inv_ok {
     $E->{last_jump} = undef;
 
     # Mark at line 0
-    RVI::handle_normal($E, 'm');
+    RUNE::handle_normal($E, 'm');
 
     # PageDown a few times to get to ~line 69
-    RVI::handle_normal($E, '<PGDN>');
-    RVI::handle_normal($E, '<PGDN>');
-    RVI::handle_normal($E, '<PGDN>');
+    RUNE::handle_normal($E, '<PGDN>');
+    RUNE::handle_normal($E, '<PGDN>');
+    RUNE::handle_normal($E, '<PGDN>');
 
     ok($E->{cy} > 50, "cursor moved well past line 50");
 
     # Now C-x C-x to set region
-    RVI::handle_normal($E, '<C-X>');
-    RVI::handle_normal($E, '<C-X>');
+    RUNE::handle_normal($E, '<C-X>');
+    RUNE::handle_normal($E, '<C-X>');
 
     ok($E->{region_active}, "region is active");
     is($E->{region_anchor}{cy},
@@ -1793,7 +1794,7 @@ sub inv_ok {
 
 # --- '%' on opening brace jumps to matching closing brace ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['if (x) { foo(); }'],
         cy    => 0,
         cx    => 7,                       # on '{'
@@ -1802,7 +1803,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    my $ok = Viedit::Core::match_bracket($E);
+    my $ok = Rune::Core::match_bracket($E);
 
     ok($ok, "match_bracket returns true");
     is($E->{cx}, 16, "cursor jumps to matching '}'");
@@ -1810,7 +1811,7 @@ sub inv_ok {
 
 # --- '%' on closing brace jumps to matching opening brace ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['if (x) { foo(); }'],
         cy    => 0,
         cx    => 16,                      # on '}'
@@ -1819,7 +1820,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    my $ok = Viedit::Core::match_bracket($E);
+    my $ok = Rune::Core::match_bracket($E);
 
     ok($ok, "match_bracket returns true");
     is($E->{cx}, 7, "cursor jumps to matching '{'");
@@ -1827,7 +1828,7 @@ sub inv_ok {
 
 # --- '%' on opening paren jumps to matching closing paren ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo(bar(baz))'],
         cy    => 0,
         cx    => 3,                   # on first '('
@@ -1836,14 +1837,14 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cx}, 12, "cursor jumps to outermost ')'");
 }
 
 # --- '%' on inner paren matches inner paren ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo(bar(baz))'],
         cy    => 0,
         cx    => 7,                   # on inner '('
@@ -1852,14 +1853,14 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cx}, 11, "cursor jumps to inner ')'");
 }
 
 # --- '%' on square brackets ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['arr[i][j]'],
         cy    => 0,
         cx    => 3,               # on first '['
@@ -1868,14 +1869,14 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cx}, 5, "cursor jumps to matching ']'");
 }
 
 # --- '%' on angle brackets ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['vector<map<int,int>>'],
         cy    => 0,
         cx    => 6,                          # on first '<'
@@ -1884,14 +1885,14 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cx}, 19, "cursor jumps to outermost '>'");
 }
 
 # --- '%' across multiple lines ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['function foo() {', '    bar();', '    baz();', '}'],
         cy    => 0,
         cx    => 15,         # on '{'
@@ -1900,7 +1901,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cy}, 3, "cursor jumps to line with matching '}'");
     is($E->{cx}, 0, "cursor on the '}'");
@@ -1908,7 +1909,7 @@ sub inv_ok {
 
 # --- '%' backward across multiple lines ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['function foo() {', '    bar();', '    baz();', '}'],
         cy    => 3,
         cx    => 0,          # on '}'
@@ -1917,7 +1918,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cy}, 0,  "cursor jumps back to line with '{'");
     is($E->{cx}, 15, "cursor on the '{'");
@@ -1925,7 +1926,7 @@ sub inv_ok {
 
 # --- '%' with nested mixed brackets ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo({ bar: [1, 2] })'],
         cy    => 0,
         cx    => 3,                          # on '('
@@ -1934,14 +1935,14 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cx}, 19, "cursor jumps to matching ')' ignoring nested {[]}");
 }
 
 # --- '%' on non-bracket character returns false ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['hello world'],
         cy    => 0,
         cx    => 0,                 # on 'h'
@@ -1950,7 +1951,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    my $ok = Viedit::Core::match_bracket($E);
+    my $ok = Rune::Core::match_bracket($E);
 
     ok(!$ok, "match_bracket returns false when not on bracket");
     is($E->{cx}, 0, "cursor unchanged");
@@ -1958,7 +1959,7 @@ sub inv_ok {
 
 # --- '%' with no matching bracket returns false ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo(bar'],
         cy    => 0,
         cx    => 3,             # on '(' with no matching ')'
@@ -1967,7 +1968,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    my $ok = Viedit::Core::match_bracket($E);
+    my $ok = Rune::Core::match_bracket($E);
 
     ok(!$ok, "match_bracket returns false when no match found");
     is($E->{cx}, 3, "cursor unchanged");
@@ -1975,7 +1976,7 @@ sub inv_ok {
 
 # --- '%' via handle_normal (no region active) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['(foo)'],
         cy    => 0,
         cx    => 0,           # on '('
@@ -1985,14 +1986,14 @@ sub inv_ok {
     $E->{region_active} = 0;
     $E->{jumpstack}     = [];
 
-    RVI::handle_normal($E, '%');
+    RUNE::handle_normal($E, '%');
 
     is($E->{cx}, 4, "'%' via handle_normal jumps to matching bracket");
 }
 
 # --- '%' toggles back and forth ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['{foo}'],
         cy    => 0,
         cx    => 0,           # on '{'
@@ -2001,16 +2002,16 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
     is($E->{cx}, 4, "first '%' jumps to '}'");
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
     is($E->{cx}, 0, "second '%' jumps back to '{'");
 }
 
 # --- '%' at end of line ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['foo(', 'bar)'],
         cy    => 0,
         cx    => 3,                  # on '(' at end of line
@@ -2019,7 +2020,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     is($E->{cy}, 1, "cursor jumps to next line");
     is($E->{cx}, 3, "cursor on matching ')'");
@@ -2027,7 +2028,7 @@ sub inv_ok {
 
 # --- '%' does not interfere with region '%' (search/replace) ---
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => ['(foo)'],
         cy    => 0,
         cx    => 0,
@@ -2042,9 +2043,9 @@ sub inv_ok {
     # Mock prompt
     my @prompt_responses = ('foo', 'bar');
     no warnings 'redefine';
-    local *RVI::prompt = sub { shift @prompt_responses };
+    local *RUNE::prompt = sub { shift @prompt_responses };
 
-    RVI::handle_normal($E, '%');
+    RUNE::handle_normal($E, '%');
 
     is($E->{lines}[0], '(bar)', "'%' with region active does search/replace");
 }
@@ -2054,7 +2055,7 @@ sub inv_ok {
 # account for brackets inside strings, so this test may need updating
 # if we add string-awareness in the future.
 {
-    my $E = Viedit::Core::mk_state(
+    my $E = Rune::Core::mk_state(
         lines => [
             'sub foo {',
             '    my %hash = ( \'}\' => \'{\' );',
@@ -2067,7 +2068,7 @@ sub inv_ok {
 
     $E->{region_active} = 0;
 
-    Viedit::Core::match_bracket($E);
+    Rune::Core::match_bracket($E);
 
     # Naive matching finds the '}' inside the string on line 1,
     # NOT the actual closing brace on line 3.

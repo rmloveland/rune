@@ -1,4 +1,4 @@
-EXE := rvi
+EXE := rune
 
 all: install
 

@@ -1,14 +1,14 @@
 # AGENTS.md
 
-Guidance for AI agents and humans working on **rvi**: a tiny vi-ish terminal editor implemented in one Perl file (`rvi.pl`).
+Guidance for AI agents and humans working on **rune**: RUNE is Undeniably Not Emacs, a tiny vi-ish terminal editor implemented in one Perl file (`rune.pl`).
 
 ## Project overview
 
-- **Executable:** `rvi.pl` (installed as `rvi` via `make install`)
+- **Executable:** `rune.pl` (installed as `rune` via `make install`)
 - **Architecture:** single file with two logical packages:
-  - `Viedit::Core` – unit-testable editing engine and state machine.
-  - `RVI` – terminal UI/event loop, key decoding, rendering, prompts, file I/O.
-- **Tests:** Perl tests under `t/` focus mainly on `Viedit::Core` and selected `RVI::handle_normal` behaviors.
+  - `Rune::Core` – unit-testable editing engine and state machine.
+  - `RUNE` – terminal UI/event loop, key decoding, rendering, prompts, file I/O.
+- **Tests:** Perl tests under `t/` focus mainly on `Rune::Core` and selected `RUNE::handle_normal` behaviors.
 
 ## Common commands
 
@@ -25,31 +25,31 @@ prove -lv t/core.t
 ```sh
 make tidy
 ```
-Uses `perltidy` on `rvi.pl` and `t/*.t`.
+Uses `perltidy` on `rune.pl` and `t/*.t`.
 
 ### Lint / static checks (optional)
 ```sh
-make critique     # perlcritic rvi.pl
-make podcheck     # podchecker rvi.pl
+make critique     # perlcritic rune.pl
+make podcheck     # podchecker rune.pl
 ```
 
 ### Regenerate docs
-`README.pod` is generated from POD at the bottom of `rvi.pl`:
+`README.pod` is generated from POD at the bottom of `rune.pl`:
 ```sh
 make readme
 make readme-html
 ```
 
 ### Install locally
-Installs to `~/bin/rvi` (and runs tests first):
+Installs to `~/bin/rune` (and runs tests first):
 ```sh
 make install
 ```
 
 ## Repository layout
 
-- `rvi.pl` – the editor (core + UI + embedded POD).
-- `t/core.t` – test suite (expects `require "./rvi.pl"`).
+- `rune.pl` – the editor (core + UI + embedded POD).
+- `t/core.t` – test suite (expects `require "./rune.pl"`).
 - `README.pod` – generated docs (`make readme`).
 - `Makefile` – development workflow.
 
@@ -67,13 +67,13 @@ The editor state is a hashref conventionally named `$E` with key fields:
 - Region selection: `region_active`, `region_anchor`, `region_point`.
 
 After operations that can move/change content, ensure:
-- `Viedit::Core::clamp_cursor($E)` keeps `cy/cx/top/left` in range.
-- `Viedit::Core::ensure_cursor_visible($E)` updates `top/left` to keep cursor onscreen.
+- `Rune::Core::clamp_cursor($E)` keeps `cy/cx/top/left` in range.
+- `Rune::Core::ensure_cursor_visible($E)` updates `top/left` to keep cursor onscreen.
 - Tests often enforce invariants via `inv_ok()` in `t/core.t`.
 
 ## Undo model
 
-- Call `Viedit::Core::undo_save($E)` **before** mutating operations.
+- Call `Rune::Core::undo_save($E)` **before** mutating operations.
 - Insert mode uses an **insert burst**: multiple insertions coalesce into one undo entry until leaving insert mode.
 - Some operations intentionally create multiple undo entries (e.g. `%` replacement: one undo per replacement).
 
@@ -83,7 +83,7 @@ When adding a new editing action:
 
 ## Clipboard behavior
 
-Whenever text is yanked or deleted, rvi attempts best-effort clipboard copy via an external helper:
+Whenever text is yanked or deleted, rune attempts best-effort clipboard copy via an external helper:
 - macOS: `pbcopy`
 - Windows: `cmd /c clip`
 - Wayland: `wl-copy`
@@ -109,8 +109,8 @@ Be careful with shell quoting: `shell_on_region($E, $cmd)` passes `$cmd` to `IPC
 
 ## Adding features safely
 
-1. Prefer implementing logic in `Viedit::Core` and test it in `t/core.t`.
-2. Keep `RVI` mostly as key decoding + calling core operations.
+1. Prefer implementing logic in `Rune::Core` and test it in `t/core.t`.
+2. Keep `RUNE` mostly as key decoding + calling core operations.
 3. Add tests for:
    - buffer invariants (lines non-empty, cursor bounds),
    - undo/redo expectations (redo not implemented),
@@ -126,6 +126,5 @@ Be careful with shell quoting: `shell_on_region($E, $cmd)` passes `$cmd` to `IPC
 ## Notes for agents
 
 - Keep changes minimal and readable; this is intentionally a “small single-file editor”.
-- Update `README.pod` only via `make readme` if you change embedded POD in `rvi.pl`.
+- Update `README.pod` only via `make readme` if you change embedded POD in `rune.pl`.
 - When changing behavior, update or extend `t/core.t` so the intent is captured.
-

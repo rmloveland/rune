@@ -6,7 +6,7 @@ use warnings;
 # ============================
 # Core (unit-testable) section
 # ============================
-package Viedit::Core;
+package Rune::Core;
 use strict;
 use warnings;
 
@@ -1263,7 +1263,7 @@ sub search_next {
         # wrap: try from EOF
         my ($save_cy, $save_cx, $save_wx)
           = ($E->{cy}, $E->{cx}, $E->{want_x});
-        Viedit::Core::goto_eof($E);
+        Rune::Core::goto_eof($E);
         $E->{cx}     = length($E->{lines}[$E->{cy}] // '');
         $E->{want_x} = $E->{cx};
 
@@ -1280,7 +1280,7 @@ sub search_next {
 
     # wrap: try from BOF
     my ($save_cy, $save_cx, $save_wx) = ($E->{cy}, $E->{cx}, $E->{want_x});
-    Viedit::Core::goto_bof($E);
+    Rune::Core::goto_bof($E);
     $E->{cx}     = 0;
     $E->{want_x} = 0;
 
@@ -1293,9 +1293,9 @@ sub search_next {
 }
 
 # ============================
-# App/UI section (rvi)
+# App/UI section (rune)
 # ============================
-package RVI;
+package RUNE;
 use strict;
 use warnings;
 use Term::ReadKey qw(ReadMode ReadKey GetTerminalSize);
@@ -1306,7 +1306,7 @@ sub main {
     $filename //= '';
 
     my $lines = load_file($filename);
-    my $E = Viedit::Core::mk_state(lines => $lines, filename => $filename,);
+    my $E = Rune::Core::mk_state(lines => $lines, filename => $filename,);
 
     term_enter_raw();
     my $ok = eval {
@@ -1323,7 +1323,7 @@ sub main {
 sub event_loop {
     my ($E) = @_;
     term_update_size($E);
-    Viedit::Core::ensure_cursor_visible($E);
+    Rune::Core::ensure_cursor_visible($E);
 
     while (!$E->{quit}) {
         maybe_clear_status($E);
@@ -1332,8 +1332,8 @@ sub event_loop {
         my $key = read_key();
         dispatch_key($E, $key);
 
-        Viedit::Core::clamp_cursor($E);
-        Viedit::Core::ensure_cursor_visible($E);
+        Rune::Core::clamp_cursor($E);
+        Rune::Core::ensure_cursor_visible($E);
     }
     return;
 }
@@ -1424,7 +1424,7 @@ sub _expand_tabs_for_display {
 sub render {
     my ($E) = @_;
     term_update_size($E);
-    Viedit::Core::ensure_cursor_visible($E);    # handle resize + left scroll
+    Rune::Core::ensure_cursor_visible($E);    # handle resize + left scroll
 
     my $cols      = $E->{cols};
     my $rows      = $E->{rows};
@@ -1498,7 +1498,7 @@ sub render_status {
       && $E->{status_until} > time() ? $E->{status_msg} : '';
     my $region = '';
     if ($E->{region_active} && $E->{region_anchor} && $E->{region_point}) {
-        my ($sy, $sx, $ey, $ex) = Viedit::Core::region_bounds($E);
+        my ($sy, $sx, $ey, $ex) = Rune::Core::region_bounds($E);
         if (defined $sy) {
             $region = sprintf(" REGION %d:%d-%d:%d",
                 $sy + 1, $sx + 1, $ey + 1, $ex + 1);
@@ -1621,16 +1621,16 @@ sub handle_normal {
 
     # if region marked, delete it
     if ($key eq 'd' && $E->{region_active}) {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::delete_region($E);
+        Rune::Core::undo_save($E);
+        Rune::Core::delete_region($E);
         set_status($E, "region deleted");
         return;
     }
 
     # if region marked, copy it
     if ($key eq 'y' && $E->{region_active}) {
-        Viedit::Core::yank_region($E);
-        Viedit::Core::clear_region($E);
+        Rune::Core::yank_region($E);
+        Rune::Core::clear_region($E);
         set_status($E, "region yanked");
         return;
     }
@@ -1642,8 +1642,8 @@ sub handle_normal {
             set_status($E, "cancelled");
             return;
         }
-        Viedit::Core::undo_save($E);
-        my $ok = Viedit::Core::shell_on_region($E, $cmd);
+        Rune::Core::undo_save($E);
+        my $ok = Rune::Core::shell_on_region($E, $cmd);
         set_status($E, "command failed") if !$ok;
         return;
     }
@@ -1662,7 +1662,7 @@ sub handle_normal {
                 return;
             }
             my $count
-              = Viedit::Core::replace_in_region($E, $search, $replace);
+              = Rune::Core::replace_in_region($E, $search, $replace);
             if ($count == 0) {
                 set_status($E, "no matches");
             }
@@ -1672,7 +1672,7 @@ sub handle_normal {
             return;
         }
         else {
-            my $ok = Viedit::Core::match_bracket($E);
+            my $ok = Rune::Core::match_bracket($E);
             if (!$ok) {
                 set_status($E, "no match");
 
@@ -1690,8 +1690,8 @@ sub handle_normal {
 
         if ($p eq 'd') {
             if ($key eq 'd') {
-                Viedit::Core::undo_save($E);
-                Viedit::Core::delete_line($E);
+                Rune::Core::undo_save($E);
+                Rune::Core::delete_line($E);
                 set_status($E, "line deleted");
             }
             else {
@@ -1701,7 +1701,7 @@ sub handle_normal {
         }
         elsif ($p eq 'y') {
             if ($key eq 'y') {
-                Viedit::Core::yank_line($E);
+                Rune::Core::yank_line($E);
                 set_status($E, "line yanked");
             }
             else {
@@ -1711,8 +1711,8 @@ sub handle_normal {
         }
         elsif ($p eq 'g') {
             if ($key eq 'g') {
-                Viedit::Core::push_jump($E);
-                Viedit::Core::goto_bof($E);
+                Rune::Core::push_jump($E);
+                Rune::Core::goto_bof($E);
             }
             else {
                 set_status($E, "expected 'g'");
@@ -1723,8 +1723,8 @@ sub handle_normal {
 
             # vim-style: 'r' takes exactly one following character
             if (length($key) == 1 && ord($key) >= 32) {
-                Viedit::Core::undo_save($E);
-                my $ok = Viedit::Core::replace_char_under($E, $key);
+                Rune::Core::undo_save($E);
+                my $ok = Rune::Core::replace_char_under($E, $key);
                 set_status($E, "eol") if !$ok;
             }
             else {
@@ -1735,30 +1735,30 @@ sub handle_normal {
     }
 
     # movement (also allow arrows)
-    if ($key eq 'w') { Viedit::Core::move_word_fwd($E);  return; }
-    if ($key eq 'b') { Viedit::Core::move_word_back($E); return; }
+    if ($key eq 'w') { Rune::Core::move_word_fwd($E);  return; }
+    if ($key eq 'b') { Rune::Core::move_word_back($E); return; }
     if ($key eq 'h' || $key eq '<LEFT>') {
-        Viedit::Core::move_left($E);
+        Rune::Core::move_left($E);
         return;
     }
     if ($key eq 'l' || $key eq '<RIGHT>') {
-        Viedit::Core::move_right($E);
+        Rune::Core::move_right($E);
         return;
     }
     if ($key eq 'j' || $key eq '<DOWN>') {
-        Viedit::Core::move_down($E);
+        Rune::Core::move_down($E);
         return;
     }
-    if ($key eq 'k' || $key eq '<UP>') { Viedit::Core::move_up($E);  return; }
-    if ($key eq '0')                   { Viedit::Core::move_bol($E); return; }
-    if ($key eq '$')                   { Viedit::Core::move_eol($E); return; }
-    if ($key eq 'G')                   { Viedit::Core::goto_eof($E); return; }
+    if ($key eq 'k' || $key eq '<UP>') { Rune::Core::move_up($E);  return; }
+    if ($key eq '0')                   { Rune::Core::move_bol($E); return; }
+    if ($key eq '$')                   { Rune::Core::move_eol($E); return; }
+    if ($key eq 'G')                   { Rune::Core::goto_eof($E); return; }
     if ($key eq '<PGDN>' || $key eq '<C-F>' || $key eq ' ') {
-        Viedit::Core::page_down($E);
+        Rune::Core::page_down($E);
         return;
     }
     if ($key eq '<PGUP>' || $key eq '<C-B>' || $key eq '<BS>') {
-        Viedit::Core::page_up($E);
+        Rune::Core::page_up($E);
         return;
     }
 
@@ -1784,74 +1784,74 @@ sub handle_normal {
 
     # jumpstack
     if ($key eq '<C-O>') {
-        my $ok = Viedit::Core::jump_back($E);
+        my $ok = Rune::Core::jump_back($E);
         set_status($E, "no older position") if !$ok;
         return;
     }
 
     # mode switches
-    if ($key eq 'i') { Viedit::Core::enter_insert($E, 'before'); return; }
-    if ($key eq 'a') { Viedit::Core::enter_insert($E, 'after');  return; }
+    if ($key eq 'i') { Rune::Core::enter_insert($E, 'before'); return; }
+    if ($key eq 'a') { Rune::Core::enter_insert($E, 'after');  return; }
 
     # line opens
     if ($key eq 'o') {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::open_line_below($E);
+        Rune::Core::undo_save($E);
+        Rune::Core::open_line_below($E);
         return;
     }
     if ($key eq 'O') {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::open_line_above($E);
+        Rune::Core::undo_save($E);
+        Rune::Core::open_line_above($E);
         return;
     }
 
     # Append to end of line (use this all the time)
     if ($key eq 'A') {
-        Viedit::Core::move_eol($E);
-        Viedit::Core::enter_insert($E, 'before');
+        Rune::Core::move_eol($E);
+        Rune::Core::enter_insert($E, 'before');
         return;
     }
 
     # Prepend to beginning of line (use this all the time)
     if ($key eq 'I') {
-        Viedit::Core::move_bol($E);
-        Viedit::Core::enter_insert($E, '');
+        Rune::Core::move_bol($E);
+        Rune::Core::enter_insert($E, '');
         return;
     }
 
     # edit
     if ($key eq 'x') {
-        Viedit::Core::undo_save($E);
-        my $ok = Viedit::Core::delete_char_under($E);
+        Rune::Core::undo_save($E);
+        my $ok = Rune::Core::delete_char_under($E);
         set_status($E, "eol") if !$ok;
         return;
     }
     if ($key eq 'u') {
-        my $ok = Viedit::Core::undo_restore($E);
+        my $ok = Rune::Core::undo_restore($E);
         set_status($E, "nothing to undo") if !$ok;
         return;
     }
     if ($key eq 'p') {
-        Viedit::Core::undo_save($E);
-        my $ok = Viedit::Core::paste_lines_below($E);
+        Rune::Core::undo_save($E);
+        my $ok = Rune::Core::paste_lines_below($E);
         set_status($E, "nothing to paste") if !$ok;
         return;
     }
     if ($key eq 'J') {
-        Viedit::Core::undo_save($E);
-        my $ok = Viedit::Core::join_line($E);
+        Rune::Core::undo_save($E);
+        my $ok = Rune::Core::join_line($E);
         set_status($E, "last line") if !$ok;
         return;
     }
     if ($key eq '<M-d>') {
-        Viedit::Core::undo_save($E);
-        my $ok = Viedit::Core::delete_word_fwd($E);
+        Rune::Core::undo_save($E);
+        my $ok = Rune::Core::delete_word_fwd($E);
         set_status($E, "end of buffer") if !$ok;
         return;
     }
     if ($key eq '<C-w>') {
-        Viedit::Core::undo_save($E);
-        my $ok = Viedit::Core::delete_word_back($E);
+        Rune::Core::undo_save($E);
+        my $ok = Rune::Core::delete_word_back($E);
         set_status($E, "start of buffer") if !$ok;
         return;
     }
@@ -1864,14 +1864,14 @@ sub handle_normal {
 
     # set mark
     if ($key eq 'm') {
-        Viedit::Core::push_jump($E);
+        Rune::Core::push_jump($E);
         set_status($E, "mark pushed");
         return;
     }
 
     # search
     if ($key eq '/') {
-        Viedit::Core::push_jump($E);
+        Rune::Core::push_jump($E);
         do_search_prompt($E);
         return;
     }
@@ -1880,8 +1880,8 @@ sub handle_normal {
             set_status($E, "no previous search");
             return;
         }
-        Viedit::Core::push_jump($E);
-        my $ok = Viedit::Core::search_next($E);
+        Rune::Core::push_jump($E);
+        my $ok = Rune::Core::search_next($E);
         set_status($E, "not found") if !$ok;
         set_status($E, "wrapped")   if $ok == 2;
         return;
@@ -1914,7 +1914,7 @@ sub handle_normal {
 sub handle_insert {
     my ($E, $key) = @_;
 
-    if ($key eq '<ESC>') { Viedit::Core::leave_insert($E); return; }
+    if ($key eq '<ESC>') { Rune::Core::leave_insert($E); return; }
 
     # INSERT mode (add near top of handle_insert)
     if ($key eq '<C-S>') {
@@ -1924,31 +1924,31 @@ sub handle_insert {
     }
 
     # allow arrows in insert as movement (nice & small)
-    if ($key eq '<LEFT>')  { Viedit::Core::move_left($E);  return; }
-    if ($key eq '<RIGHT>') { Viedit::Core::move_right($E); return; }
-    if ($key eq '<UP>')    { Viedit::Core::move_up($E);    return; }
-    if ($key eq '<DOWN>')  { Viedit::Core::move_down($E);  return; }
+    if ($key eq '<LEFT>')  { Rune::Core::move_left($E);  return; }
+    if ($key eq '<RIGHT>') { Rune::Core::move_right($E); return; }
+    if ($key eq '<UP>')    { Rune::Core::move_up($E);    return; }
+    if ($key eq '<DOWN>')  { Rune::Core::move_down($E);  return; }
 
     if ($key eq '<ENTER>') {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::insert_newline($E);
+        Rune::Core::undo_save($E);
+        Rune::Core::insert_newline($E);
         return;
     }
     if ($key eq '<BS>') {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::backspace($E);
+        Rune::Core::undo_save($E);
+        Rune::Core::backspace($E);
         return;
     }
     if ($key eq '<TAB>') {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::insert_char($E, "\t");
+        Rune::Core::undo_save($E);
+        Rune::Core::insert_char($E, "\t");
         return;
     }
 
     # printable single char
     if (length($key) == 1 && ord($key) >= 32) {
-        Viedit::Core::undo_save($E);
-        Viedit::Core::insert_char($E, $key);
+        Rune::Core::undo_save($E);
+        Rune::Core::insert_char($E, $key);
         return;
     }
 
@@ -1963,8 +1963,8 @@ sub do_search_prompt {
         set_status($E, "cancelled");
         return;
     }
-    Viedit::Core::set_last_search($E, $pat);
-    my $ok = Viedit::Core::search_from($E, $pat, start_after_cursor => 1);
+    Rune::Core::set_last_search($E, $pat);
+    my $ok = Rune::Core::search_from($E, $pat, start_after_cursor => 1);
     set_status($E, "not found") if !$ok;
     return;
 }
@@ -2074,7 +2074,7 @@ sub try_quit {
 }
 
 # Run app only when executed directly.
-unless (caller) { exit RVI::main(@ARGV) }
+unless (caller) { exit RUNE::main(@ARGV) }
 1;
 
 __END__
@@ -2085,23 +2085,23 @@ __END__
 
 =head1 NAME
 
-rvi (Rich's vi) - a tiny vi-ish terminal editor in one Perl file
+rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl file
 
 =head1 SYNOPSIS
 
   # edit an existing file
-  rvi.pl path/to/file.txt
+  rune.pl path/to/file.txt
 
   # start with an empty buffer
-  rvi.pl
+  rune.pl
 
 =head1 DESCRIPTION
 
-rvi is a small, terminal-only, vi-compatible-in-spirit text editor.
+rune is a small, terminal-only, vi-compatible-in-spirit text editor.
 It implements a proper subset of Vim/vi visual-mode editing (no Ex
 command language, no scripting).
 
-rvi is intentionally minimalist:
+rune is intentionally minimalist:
 
 =over
 
@@ -2263,7 +2263,7 @@ Paste below (linewise) or paste inserted text (charwise region yank).
 
 =head2 Marks, region selection, and region ops
 
-rvi has a small, non-visual "region" selection that can be used to yank
+rune has a small, non-visual "region" selection that can be used to yank
 or delete a span of text.
 
 =over
@@ -2335,7 +2335,7 @@ Force a full screen redraw.
 
 Save.
 
-If no filename was provided at startup, rvi prompts for a filename.
+If no filename was provided at startup, rune prompts for a filename.
 For safety, the save-as prompt refuses to overwrite an existing file.
 
 =item q
@@ -2350,7 +2350,7 @@ Quit without checking modification state.
 
 =head1 CLIPBOARD
 
-Whenever text is yanked or deleted, rvi attempts to copy it to the system
+Whenever text is yanked or deleted, rune attempts to copy it to the system
 clipboard using an external command:
 
 =over
@@ -2369,7 +2369,7 @@ If no suitable clipboard helper is found, clipboard copy is skipped.
 
 =head1 FILE BEHAVIOR
 
-rvi writes files by creating a temporary file in the same directory and
+rune writes files by creating a temporary file in the same directory and
 then renaming it into place.
 
 =head1 LIMITATIONS
@@ -2393,7 +2393,7 @@ startup errors.
 
 =head1 AUTHOR
 
-rvi is a small personal editor by Rich Loveland.
+rune is a small personal editor by Rich Loveland.
 
 =head1 LICENSE
 
