@@ -2307,4 +2307,28 @@ sub inv_ok {
     is_deeply(\@seen, [$path1], "force quit aborts the remaining queue");
 }
 
+# --- save preserves existing chmod bits ---
+{
+    my ($fh, $path) = tempfile();
+    print {$fh} "echo old\n" or die "write tempfile: $!";
+    close $fh                or die "close tempfile: $!";
+    chmod 0755, $path        or die "chmod tempfile: $!";
+
+    my $E = Rune::Core::mk_state(
+        lines    => ['echo new'],
+        filename => $path,
+        dirty    => 1,
+    );
+
+    ok(RUNE::save_file($E), "save_file succeeds");
+
+    open my $rfh, '<', $path or die "open saved file: $!";
+    my $saved = do { local $/; <$rfh> };
+    close $rfh or die "close saved file: $!";
+
+    is($saved, "echo new\n", "save_file writes updated contents");
+    is((stat($path))[2] & 07777, 0755, "save_file preserves mode bits");
+    is($E->{dirty}, 0, "save_file clears dirty flag");
+}
+
 done_testing;

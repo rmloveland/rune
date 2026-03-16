@@ -2111,6 +2111,7 @@ sub load_file {
 sub save_file {
     my ($E) = @_;
     my $fn = $E->{filename};
+    my $orig_mode;
 
     # If no filename was provided, prompt for one (like :w).
     # For safety, error if the file already exists.
@@ -2128,6 +2129,15 @@ sub save_file {
         $fn = $name;
     }
 
+    if (-e $fn) {
+        my @st = stat($fn);
+        if (!@st) {
+            set_status($E, "stat failed: $!");
+            return 0;
+        }
+        $orig_mode = $st[2] & 07777;
+    }
+
     my $tmp = "$fn.$$\.tmp";
     my $fh;
     if (!open($fh, ">", $tmp)) {
@@ -2140,6 +2150,12 @@ sub save_file {
         print $fh "\n";
     }
     close($fh) or do { set_status($E, "close failed: $!"); return 0; };
+
+    if (defined $orig_mode && !chmod $orig_mode, $tmp) {
+        unlink $tmp;
+        set_status($E, "chmod failed: $!");
+        return 0;
+    }
 
     if (!rename $tmp, $fn) {
         unlink $tmp;
