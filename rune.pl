@@ -1665,33 +1665,6 @@ sub _normalize_paste_text {
     return $txt;
 }
 
-sub _append_paste_log {
-    my ($line) = @_;
-    return if !defined $line || $line eq '';
-
-    open my $fh, '>>', 'rune-paste.log' or return;
-    print {$fh} $line;
-    close $fh;
-    return;
-}
-
-sub _log_paste_stats {
-    my (%m) = @_;
-    my $line = sprintf(
-        "[%s] mode=%s outcome=%s read_chunks=%d read_bytes=%d read_secs=%.6f insert_secs=%.6f text_bytes=%d\n",
-        scalar localtime(),
-        $m{mode}        // '',
-        $m{outcome}     // '',
-        $m{read_chunks} // 0,
-        $m{read_bytes}  // 0,
-        $m{read_secs}   // 0,
-        $m{insert_secs} // 0,
-        $m{text_bytes}  // 0,
-    );
-    _append_paste_log($line);
-    return;
-}
-
 sub _format_paste_size {
     my ($bytes) = @_;
     $bytes ||= 0;
@@ -1734,13 +1707,12 @@ sub _terminator_overlap_len {
 }
 
 sub _read_bracketed_paste {
-    my ($E) = @_;
+    my ($E)     = @_;
     my $txt     = '';
     my $end     = "\e[201~";
     my $pending = '';
-    my $chunks  = 0;
-    my $bytes   = 0;
-    my $t0      = time();
+    my $chunks = 0;
+    my $bytes  = 0;
 
     while (1) {
         my $chunk = _read_paste_chunk();
@@ -1763,12 +1735,7 @@ sub _read_bracketed_paste {
         $txt .= substr($pending, 0, length($pending) - $keep, '');
     }
 
-    return {
-        text        => _normalize_paste_text($txt),
-        read_chunks => $chunks,
-        read_bytes  => $bytes,
-        read_secs   => time() - $t0,
-    };
+    return _normalize_paste_text($txt);
 }
 
 sub read_input_event {
@@ -1789,16 +1756,7 @@ sub read_input_event {
         if ($n eq '[') {
             my $seq = _read_csi_sequence();
             if ($seq eq '200~') {
-                my $paste = _read_bracketed_paste($E);
-                return {
-                    type    => 'paste',
-                    text    => $paste->{text},
-                    metrics => {
-                        read_chunks => $paste->{read_chunks},
-                        read_bytes  => $paste->{read_bytes},
-                        read_secs   => $paste->{read_secs},
-                    },
-                };
+                return {type => 'paste', text => _read_bracketed_paste($E)};
             }
             return {type => 'key', key => _decode_csi_key($seq)};
         }
@@ -1837,31 +1795,16 @@ sub read_key {
 
 # ---- Dispatch ----
 sub handle_paste {
-    my ($E, $txt, $metrics) = @_;
-    $metrics ||= {};
+    my ($E, $txt) = @_;
     return if !defined($txt) || $txt eq '';
 
     if ($E->{mode} ne 'INSERT') {
-        _log_paste_stats(
-            %$metrics,
-            mode       => $E->{mode},
-            outcome    => 'ignored',
-            text_bytes => length($txt),
-        );
         set_status($E, "paste ignored in NORMAL");
         return;
     }
 
-    my $t0 = time();
     Rune::Core::undo_save($E);
     Rune::Core::insert_text_at_cursor($E, $txt);
-    _log_paste_stats(
-        %$metrics,
-        mode       => $E->{mode},
-        outcome    => 'inserted',
-        insert_secs => time() - $t0,
-        text_bytes => length($txt),
-    );
     set_status($E, "pasted " . _format_paste_size(length($txt)));
     return;
 }
@@ -1869,7 +1812,7 @@ sub handle_paste {
 sub dispatch_input {
     my ($E, $input) = @_;
     if (($input->{type} // '') eq 'paste') {
-        handle_paste($E, $input->{text}, $input->{metrics});
+        handle_paste($E, $input->{text});
         return;
     }
     dispatch_key($E, $input->{key});

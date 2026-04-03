@@ -2312,7 +2312,7 @@ sub inv_ok {
     my ($fh, $path) = tempfile();
     print {$fh} "echo old\n" or die "write tempfile: $!";
     close $fh                or die "close tempfile: $!";
-    chmod 0755, $path        or die "chmod tempfile: $!";
+    chmod 0755, $path or die "chmod tempfile: $!";
 
     my $E = Rune::Core::mk_state(
         lines    => ['echo new'],
@@ -2326,9 +2326,9 @@ sub inv_ok {
     my $saved = do { local $/; <$rfh> };
     close $rfh or die "close saved file: $!";
 
-    is($saved, "echo new\n", "save_file writes updated contents");
+    is($saved, "echo new\n",           "save_file writes updated contents");
     is((stat($path))[2] & 07777, 0755, "save_file preserves mode bits");
-    is($E->{dirty}, 0, "save_file clears dirty flag");
+    is($E->{dirty},              0,    "save_file clears dirty flag");
 }
 
 # --- raw mode toggles bracketed paste ---
@@ -2353,17 +2353,17 @@ sub inv_ok {
 
 # --- bracketed paste input is decoded as one event ---
 {
-    my @in = ("\e", '[', '2', '0', '0', '~');
+    my @in     = ("\e", '[', '2', '0', '0', '~');
     my @chunks = ("a\r\nb\rc\e[201~");
 
     no warnings 'redefine';
     no warnings 'once';
-    local *RUNE::ReadKey = sub { shift @in };
+    local *RUNE::ReadKey           = sub { shift @in };
     local *RUNE::_read_paste_chunk = sub { shift @chunks };
 
     my $ev = RUNE::read_input_event();
 
-    is($ev->{type}, 'paste', "read_input_event returns a paste event");
+    is($ev->{type}, 'paste',   "read_input_event returns a paste event");
     is($ev->{text}, "a\nb\nc", "paste event normalizes line endings");
     is_deeply(\@in, [], "read_input_event consumes the opener via ReadKey");
     is_deeply(\@chunks, [], "bracketed paste consumes chunked paste data");
@@ -2371,25 +2371,27 @@ sub inv_ok {
 
 # --- bracketed paste end marker can arrive in fragments ---
 {
-    my @in = ("\e", '[', '2', '0', '0', '~');
+    my @in     = ("\e",    '[', '2', '0', '0', '~');
     my @chunks = ("a\e[2", "01~");
 
     no warnings 'redefine';
     no warnings 'once';
-    local *RUNE::ReadKey = sub { shift @in };
+    local *RUNE::ReadKey           = sub { shift @in };
     local *RUNE::_read_paste_chunk = sub { shift @chunks };
 
     my $ev = RUNE::read_input_event();
 
-    is($ev->{type}, 'paste', "fragmented terminator still yields a paste event");
+    is($ev->{type}, 'paste',
+        "fragmented terminator still yields a paste event");
     is($ev->{text}, 'a',
-        "fragmented bracketed-paste terminator is not inserted into the buffer");
+        "fragmented bracketed-paste terminator is not inserted into the buffer"
+    );
 }
 
 # --- bracketed paste switches to chunk reads after the opener ---
 {
-    my @in = ("\e", '[', '2', '0', '0', '~');
-    my @chunks = ("payload\e[201~");
+    my @in        = ("\e", '[', '2', '0', '0', '~');
+    my @chunks    = ("payload\e[201~");
     my $saw_chunk = 0;
 
     no warnings 'redefine';
@@ -2406,21 +2408,22 @@ sub inv_ok {
     my $ev = RUNE::read_input_event();
 
     is($ev->{text}, 'payload', "chunked paste text is returned intact");
-    is($saw_chunk, 1, "read_input_event switched to chunk reading in paste mode");
+    is($saw_chunk, 1,
+        "read_input_event switched to chunk reading in paste mode");
 }
 
 # --- bracketed paste shows growing progress while reading chunks ---
 {
-    my $E = Rune::Core::mk_state(lines => [''], mode => 'INSERT');
-    my @in = ("\e", '[', '2', '0', '0', '~');
+    my $E      = Rune::Core::mk_state(lines => [''], mode => 'INSERT');
+    my @in     = ("\e", '[', '2', '0', '0', '~');
     my @chunks = (('a' x 1500), ('b' x 700) . "\e[201~");
     my @seen;
 
     no warnings 'redefine';
     no warnings 'once';
-    local *RUNE::ReadKey = sub { shift @in };
+    local *RUNE::ReadKey           = sub { shift @in };
     local *RUNE::_read_paste_chunk = sub { shift @chunks };
-    local *RUNE::render = sub {
+    local *RUNE::render            = sub {
         my ($st) = @_;
         push @seen, $st->{status_msg};
     };
@@ -2428,8 +2431,16 @@ sub inv_ok {
     my $ev = RUNE::read_input_event($E);
 
     is(length($ev->{text}), 2200, "full pasted payload returned");
-    like($seen[0], qr/^pasting .* 2 KB$/, "first progress update shows initial size");
-    like($seen[1], qr/^pasting .* 3 KB$/, "second progress update shows growing size");
+    like(
+        $seen[0],
+        qr/^pasting .* 2 KB$/,
+        "first progress update shows initial size"
+    );
+    like(
+        $seen[1],
+        qr/^pasting .* 3 KB$/,
+        "second progress update shows growing size"
+    );
 }
 
 # --- bracketed paste in INSERT inserts once and undoes once ---
@@ -2444,8 +2455,9 @@ sub inv_ok {
     RUNE::dispatch_input($E, {type => 'paste', text => "foo\nbar\n"});
 
     is(buf($E), "foo\nbar\ntail", "paste inserts whole block at cursor");
-    is_deeply([$E->{cy}, $E->{cx}], [2, 0], "cursor lands after pasted block");
-    ok($E->{dirty}, "paste marks buffer dirty");
+    is_deeply([$E->{cy}, $E->{cx}], [2, 0],
+        "cursor lands after pasted block");
+    ok($E->{dirty},                  "paste marks buffer dirty");
     ok(Rune::Core::undo_restore($E), "bulk paste is a single undo step");
     is(buf($E), "tail", "undo restores pre-paste buffer");
 }
@@ -2461,14 +2473,18 @@ sub inv_ok {
 
     RUNE::dispatch_input($E, {type => 'paste', text => 'ZZ'});
 
-    is(buf($E), "abc", "normal-mode paste does not modify the buffer");
-    is($E->{dirty}, 0, "normal-mode paste keeps buffer clean");
-    like($E->{status_msg}, qr/paste ignored/i, "normal-mode paste reports status");
+    is(buf($E),     "abc", "normal-mode paste does not modify the buffer");
+    is($E->{dirty}, 0,     "normal-mode paste keeps buffer clean");
+    like(
+        $E->{status_msg},
+        qr/paste ignored/i,
+        "normal-mode paste reports status"
+    );
 }
 
 # --- prompts accept pasted text and strip trailing newlines ---
 {
-    my $E = Rune::Core::mk_state(lines => ['']);
+    my $E      = Rune::Core::mk_state(lines => ['']);
     my @events = (
         {type => 'paste', text => "tmp/file.txt\n"},
         {type => 'key',   key  => '<ENTER>'},
@@ -2481,47 +2497,13 @@ sub inv_ok {
 
     my $answer = RUNE::prompt($E, "Write file: ");
 
-    is($answer, 'tmp/file.txt', "prompt pastes text without trailing newline");
-}
-
-# --- bracketed paste emits a stats log line ---
-{
-    my $E = Rune::Core::mk_state(
-        lines => ['tail'],
-        cx    => 0,
-        cy    => 0,
-        mode  => 'INSERT',
-    );
-    my @log;
-
-    no warnings 'redefine';
-    no warnings 'once';
-    local *RUNE::_append_paste_log = sub { push @log, $_[0] };
-
-    RUNE::dispatch_input(
-        $E,
-        {
-            type    => 'paste',
-            text    => "foo\n",
-            metrics => {
-                read_chunks => 2,
-                read_bytes  => 4097,
-                read_secs   => 0.25,
-            },
-        }
-    );
-
-    is(scalar @log, 1, "paste writes one stats log line");
-    like($log[0], qr/mode=INSERT/, "log records mode");
-    like($log[0], qr/outcome=inserted/, "log records outcome");
-    like($log[0], qr/read_chunks=2/, "log records chunk count");
-    like($log[0], qr/read_bytes=4097/, "log records byte count");
-    like($log[0], qr/text_bytes=4/, "log records inserted text size");
+    is($answer, 'tmp/file.txt',
+        "prompt pastes text without trailing newline");
 }
 
 # --- bracketed paste drives far fewer redraws than per-char input ---
 {
-    my $txt = join "", map { "line $_\n" } 1 .. 2000;
+    my $txt = join "", map {"line $_\n"} 1 .. 2000;
 
     my @char_events = map {
         $_ eq "\n"
@@ -2564,12 +2546,19 @@ sub inv_ok {
     my ($paste_E, $paste_renders) = $run_loop->(@paste_events);
     my ($char_E,  $char_renders)  = $run_loop->(@char_events);
 
-    is(buf($paste_E), buf($char_E), "bulk paste and per-char input reach same buffer");
+    is(buf($paste_E), buf($char_E),
+        "bulk paste and per-char input reach same buffer");
     is($paste_renders, 3, "bulk paste redraws once per high-level event");
-    is($char_renders, length($txt) + 2,
-        "per-char input redraws once per character plus exit keys");
-    cmp_ok($char_renders, '>', $paste_renders * 100,
-        "per-char input causes dramatically more redraws");
+    is(
+        $char_renders,
+        length($txt) + 2,
+        "per-char input redraws once per character plus exit keys"
+    );
+    cmp_ok(
+        $char_renders, '>',
+        $paste_renders * 100,
+        "per-char input causes dramatically more redraws"
+    );
 }
 
 done_testing;
