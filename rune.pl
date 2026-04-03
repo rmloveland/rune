@@ -1242,10 +1242,42 @@ sub search_from {
     return 0;
 }
 
+sub search_backward_from {
+    my ($E, $pat, %opt) = @_;
+    return 0 if !defined($pat) || $pat eq '';
+
+    my $start_before = $opt{start_before_cursor} // 1;
+
+    my $cy = $E->{cy};
+    my $cx = $E->{cx} - ($start_before ? 1 : 0);
+    $cx = length($E->{lines}[$cy]) if $cx > length($E->{lines}[$cy]);
+
+    my $line = $E->{lines}[$cy];
+    my $pos  = rindex($line, $pat, $cx);
+    if ($pos >= 0) {
+        $E->{cy}     = $cy;
+        $E->{cx}     = $pos;
+        $E->{want_x} = $pos;
+        return 1;
+    }
+
+    for (my $i = $cy - 1; $i >= 0; $i--) {
+        my $p = rindex($E->{lines}[$i], $pat);
+        if ($p >= 0) {
+            $E->{cy}     = $i;
+            $E->{cx}     = $p;
+            $E->{want_x} = $p;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 sub set_last_search {
-    my ($E, $pat) = @_;
-    $E->{last_search} = $pat;
-    $E->{has_search}  = 1;
+    my ($E, $pat, $dir) = @_;
+    $E->{last_search}     = $pat;
+    $E->{has_search}      = 1;
+    $E->{last_search_dir} = ($dir && $dir < 0) ? -1 : 1;
     return;
 }
 
@@ -1711,8 +1743,8 @@ sub _read_bracketed_paste {
     my $txt     = '';
     my $end     = "\e[201~";
     my $pending = '';
-    my $chunks = 0;
-    my $bytes  = 0;
+    my $chunks  = 0;
+    my $bytes   = 0;
 
     while (1) {
         my $chunk = _read_paste_chunk();
@@ -2088,6 +2120,11 @@ sub handle_normal {
         do_search_prompt($E);
         return;
     }
+    if ($key eq '?') {
+        Rune::Core::push_jump($E);
+        do_search_backward_prompt($E);
+        return;
+    }
     if ($key eq 'n') {
         if (!$E->{has_search}) {
             set_status($E, "no previous search");
@@ -2178,6 +2215,20 @@ sub do_search_prompt {
     }
     Rune::Core::set_last_search($E, $pat);
     my $ok = Rune::Core::search_from($E, $pat, start_after_cursor => 1);
+    set_status($E, "not found") if !$ok;
+    return;
+}
+
+sub do_search_backward_prompt {
+    my ($E) = @_;
+    my $pat = prompt($E, "?");
+    if (!defined $pat || $pat eq '') {
+        set_status($E, "cancelled");
+        return;
+    }
+    Rune::Core::set_last_search($E, $pat, -1);
+    my $ok = Rune::Core::search_backward_from($E, $pat,
+        start_before_cursor => 1);
     set_status($E, "not found") if !$ok;
     return;
 }

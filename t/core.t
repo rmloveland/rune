@@ -97,6 +97,48 @@ sub inv_ok {
     is_deeply([$E->{cy}, $E->{cx}], [0, 0], "wrapped to first match");
 }
 
+# --- backward search on same line ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['alpha beta alpha'],
+        cy    => 0,
+        cx    => 15
+    );
+
+    my $ok = Rune::Core::search_backward_from($E, 'alpha',
+        start_before_cursor => 1);
+    ok($ok, "search_backward_from finds earlier match on same line");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 11], "cursor moves to previous match");
+}
+
+# --- backward search across lines ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['target here', 'middle', 'last target'],
+        cy    => 2,
+        cx    => 4
+    );
+
+    my $ok = Rune::Core::search_backward_from($E, 'target',
+        start_before_cursor => 1);
+    ok($ok, "search_backward_from crosses lines");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 0], "cursor lands on previous-line match");
+}
+
+# --- search_next wraps backward ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['foo', 'x foo', 'y', 'foo z'],
+        cy    => 0,
+        cx    => 0
+    );
+    Rune::Core::set_last_search($E, 'foo', -1);
+
+    my $ok = Rune::Core::search_next($E);
+    ok($ok, "backward search_next succeeded with wrap");
+    is_deeply([$E->{cy}, $E->{cx}], [3, 0], "wrapped backward to last match");
+}
+
 # --- word motions w/b ---
 {
     my $E
@@ -2499,6 +2541,46 @@ sub inv_ok {
 
     is($answer, 'tmp/file.txt',
         "prompt pastes text without trailing newline");
+}
+
+# --- '?' via handle_normal starts backward search ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['foo', 'bar foo', 'baz'],
+        cy    => 1,
+        cx    => 4,
+        mode  => 'NORMAL',
+    );
+
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::prompt = sub { 'foo' };
+
+    RUNE::handle_normal($E, '?');
+
+    is_deeply([$E->{cy}, $E->{cx}], [0, 0], "'?' finds previous match");
+    is($E->{last_search}, 'foo', "backward search stores pattern");
+    is($E->{last_search_dir}, -1, "backward search stores direction");
+}
+
+# --- 'n' follows backward search direction after '?' ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['foo', 'bar foo', 'baz foo'],
+        cy    => 2,
+        cx    => 4,
+        mode  => 'NORMAL',
+    );
+
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::prompt = sub { 'foo' };
+
+    RUNE::handle_normal($E, '?');
+    is_deeply([$E->{cy}, $E->{cx}], [1, 4], "first '?' finds nearest previous match");
+
+    RUNE::handle_normal($E, 'n');
+    is_deeply([$E->{cy}, $E->{cx}], [0, 0], "'n' continues backward after '?'");
 }
 
 # --- bracketed paste drives far fewer redraws than per-char input ---
