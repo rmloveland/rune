@@ -2209,9 +2209,16 @@ sub handle_insert {
 sub do_search_prompt {
     my ($E) = @_;
     my $pat = prompt($E, "/");
-    if (!defined $pat || $pat eq '') {
+    if (!defined $pat) {
         set_status($E, "cancelled");
         return;
+    }
+    if ($pat eq '') {
+        if (!$E->{has_search}) {
+            set_status($E, "no previous search");
+            return;
+        }
+        $pat = $E->{last_search};
     }
     Rune::Core::set_last_search($E, $pat);
     my $ok = Rune::Core::search_from($E, $pat, start_after_cursor => 1);
@@ -2222,13 +2229,20 @@ sub do_search_prompt {
 sub do_search_backward_prompt {
     my ($E) = @_;
     my $pat = prompt($E, "?");
-    if (!defined $pat || $pat eq '') {
+    if (!defined $pat) {
         set_status($E, "cancelled");
         return;
     }
+    if ($pat eq '') {
+        if (!$E->{has_search}) {
+            set_status($E, "no previous search");
+            return;
+        }
+        $pat = $E->{last_search};
+    }
     Rune::Core::set_last_search($E, $pat, -1);
-    my $ok = Rune::Core::search_backward_from($E, $pat,
-        start_before_cursor => 1);
+    my $ok
+      = Rune::Core::search_backward_from($E, $pat, start_before_cursor => 1);
     set_status($E, "not found") if !$ok;
     return;
 }
