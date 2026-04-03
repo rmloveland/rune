@@ -1082,14 +1082,11 @@ sub delete_line {
     return;
 }
 
-sub _insert_text_at_cursor {
+sub insert_text_at_cursor {
     my ($E, $txt) = @_;
-    my @parts = split /\n/, $txt, -1;    # keep trailing empty
+    return 0 if !defined($txt) || $txt eq '';
 
-   # If yank_text ends with "\n", split will include a trailing empty element.
-   # We want to preserve that exactly.
-    my $ends_with_nl = ($txt =~ /\n\z/) ? 1 : 0;
-    pop @parts if $ends_with_nl;    # drop the synthetic last empty line
+    my @parts = split /\n/, $txt, -1;    # keep trailing empty
 
     my $cy = $E->{cy};
     my $cx = $E->{cx};
@@ -1105,8 +1102,9 @@ sub _insert_text_at_cursor {
         $E->{lines}[$cy] = $left . $ins . $right;
         $E->{cx}         = $cx + length($ins);
         $E->{want_x}     = $E->{cx};
+        $E->{dirty}      = 1;
         ensure_cursor_visible($E);
-        return;
+        return length($ins);
     }
 
     # multi-line insert
@@ -1119,8 +1117,9 @@ sub _insert_text_at_cursor {
     $E->{cy}     = $cy + $#new;
     $E->{cx}     = length($last);
     $E->{want_x} = $E->{cx};
+    $E->{dirty}  = 1;
     ensure_cursor_visible($E);
-    return;
+    return scalar(@new);
 }
 
 sub paste_lines_below {
@@ -1134,9 +1133,8 @@ sub paste_lines_below {
         return 0 if $txt eq '';
 
         for (1 .. $count) {
-            _insert_text_at_cursor($E, $txt);
+            insert_text_at_cursor($E, $txt);
         }
-        $E->{dirty} = 1;
         return length($txt) * $count;    # nonzero => success
     }
 
@@ -1415,8 +1413,8 @@ sub event_loop {
         maybe_clear_status($E);
         render($E);
 
-        my $key = read_key();
-        dispatch_key($E, $key);
+        my $input = read_input_event($E);
+        dispatch_input($E, $input);
 
         Rune::Core::clamp_cursor($E);
         Rune::Core::ensure_cursor_visible($E);
@@ -1428,6 +1426,7 @@ sub event_loop {
 sub term_enter_raw {
     ReadMode('raw');
     print "\e[?7l";       # disable auto-wrap
+    print "\e[?2004h";    # enable bracketed paste
     print "\e[?25h";      # ensure cursor visible
     print "\e[2J\e[H";    # clear + home
     $| = 1;
@@ -1436,6 +1435,7 @@ sub term_enter_raw {
 
 sub term_leave_raw {
     print "\e[0m";
+    print "\e[?2004l";    # disable bracketed paste
     print "\e[?7h";       # re-enable auto-wrap
     print "\e[?25h";      # show cursor
     print "\e[2J\e[H";    # clear
@@ -1632,70 +1632,250 @@ sub maybe_clear_status {
     return;
 }
 
-# ---- Key decoding ----
-sub read_key {
+# ---- Input decoding ----
+sub _read_csi_sequence {
+    my $seq = '';
+    while (1) {
+        my $c = ReadKey(0.01);
+        last if !defined $c;
+        $seq .= $c;
+        last if $c =~ /[A-Za-z~]$/;
+        last if length($seq) > 8;
+    }
+    return $seq;
+}
+
+sub _decode_csi_key {
+    my ($seq) = @_;
+    return '<UP>'    if $seq eq 'A';
+    return '<DOWN>'  if $seq eq 'B';
+    return '<RIGHT>' if $seq eq 'C';
+    return '<LEFT>'  if $seq eq 'D';
+    return '<HOME>'  if $seq eq 'H' || $seq eq '1~';
+    return '<END>'   if $seq eq 'F' || $seq eq '4~';
+    return '<PGUP>'  if $seq eq '5~';
+    return '<PGDN>'  if $seq eq '6~';
+    return '<ESC>';
+}
+
+sub _normalize_paste_text {
+    my ($txt) = @_;
+    $txt =~ s/\r\n/\n/g;
+    $txt =~ s/\r/\n/g;
+    return $txt;
+}
+
+sub _append_paste_log {
+    my ($line) = @_;
+    return if !defined $line || $line eq '';
+
+    open my $fh, '>>', 'rune-paste.log' or return;
+    print {$fh} $line;
+    close $fh;
+    return;
+}
+
+sub _log_paste_stats {
+    my (%m) = @_;
+    my $line = sprintf(
+        "[%s] mode=%s outcome=%s read_chunks=%d read_bytes=%d read_secs=%.6f insert_secs=%.6f text_bytes=%d\n",
+        scalar localtime(),
+        $m{mode}        // '',
+        $m{outcome}     // '',
+        $m{read_chunks} // 0,
+        $m{read_bytes}  // 0,
+        $m{read_secs}   // 0,
+        $m{insert_secs} // 0,
+        $m{text_bytes}  // 0,
+    );
+    _append_paste_log($line);
+    return;
+}
+
+sub _format_paste_size {
+    my ($bytes) = @_;
+    $bytes ||= 0;
+    return "$bytes B" if $bytes < 1024;
+
+    my $kb = int(($bytes + 1023) / 1024);
+    return "$kb KB" if $kb < 1024;
+
+    my $mb = $bytes / (1024 * 1024);
+    return sprintf("%.1f MB", $mb);
+}
+
+sub _show_paste_progress {
+    my ($E, $bytes, $chunks) = @_;
+    return if !$E;
+
+    my $dots = '.' x ((($chunks // 1) - 1) % 3 + 1);
+    set_status($E, "pasting $dots " . _format_paste_size($bytes), 999999);
+    render($E);
+    return;
+}
+
+sub _read_paste_chunk {
+    my $buf = '';
+    my $n   = sysread(STDIN, $buf, 4096);
+    return undef if !defined($n) || $n <= 0;
+    return $buf;
+}
+
+sub _terminator_overlap_len {
+    my ($buf, $end) = @_;
+    my $max = length($buf);
+    my $lim = length($end) - 1;
+    $max = $lim if $max > $lim;
+
+    for (my $len = $max; $len > 0; $len--) {
+        return $len if substr($buf, -$len) eq substr($end, 0, $len);
+    }
+    return 0;
+}
+
+sub _read_bracketed_paste {
+    my ($E) = @_;
+    my $txt     = '';
+    my $end     = "\e[201~";
+    my $pending = '';
+    my $chunks  = 0;
+    my $bytes   = 0;
+    my $t0      = time();
+
+    while (1) {
+        my $chunk = _read_paste_chunk();
+        if (!defined $chunk) {
+            $txt .= $pending if length $pending;
+            last;
+        }
+
+        $chunks++;
+        $bytes += length($chunk);
+        _show_paste_progress($E, $bytes, $chunks);
+        $pending .= $chunk;
+        my $pos = index($pending, $end);
+        if ($pos >= 0) {
+            $txt .= substr($pending, 0, $pos);
+            last;
+        }
+
+        my $keep = _terminator_overlap_len($pending, $end);
+        $txt .= substr($pending, 0, length($pending) - $keep, '');
+    }
+
+    return {
+        text        => _normalize_paste_text($txt),
+        read_chunks => $chunks,
+        read_bytes  => $bytes,
+        read_secs   => time() - $t0,
+    };
+}
+
+sub read_input_event {
+    my ($E) = @_;
     my $ch = ReadKey(0);
-    return '<ESC>' if !defined $ch;
+    return {type => 'key', key => '<ESC>'} if !defined $ch;
 
     # Escape sequences (arrows, etc.) / lone ESC
     if ($ch eq "\e") {
         my $n = ReadKey(0.01);
-        return '<ESC>' if !defined $n;
+        return {type => 'key', key => '<ESC>'} if !defined $n;
 
         # Meta key sequences (Alt+key sends ESC followed by key)
         if ($n eq 'd') {
-            return '<M-d>';
+            return {type => 'key', key => '<M-d>'};
         }
 
         if ($n eq '[') {
-            my $seq = '';
-            while (1) {
-                my $c = ReadKey(0.01);
-                last if !defined $c;
-                $seq .= $c;
-                last if $c =~ /[A-Za-z~]$/;
-                last if length($seq) > 8;
+            my $seq = _read_csi_sequence();
+            if ($seq eq '200~') {
+                my $paste = _read_bracketed_paste($E);
+                return {
+                    type    => 'paste',
+                    text    => $paste->{text},
+                    metrics => {
+                        read_chunks => $paste->{read_chunks},
+                        read_bytes  => $paste->{read_bytes},
+                        read_secs   => $paste->{read_secs},
+                    },
+                };
             }
-            return '<UP>'    if $seq eq 'A';
-            return '<DOWN>'  if $seq eq 'B';
-            return '<RIGHT>' if $seq eq 'C';
-            return '<LEFT>'  if $seq eq 'D';
-            return '<HOME>'  if $seq eq 'H' || $seq eq '1~';
-            return '<END>'   if $seq eq 'F' || $seq eq '4~';
-            return '<PGUP>'  if $seq eq '5~';
-            return '<PGDN>'  if $seq eq '6~';
-            return '<ESC>';
+            return {type => 'key', key => _decode_csi_key($seq)};
         }
-        return '<ESC>';
+        return {type => 'key', key => '<ESC>'};
     }
 
     # Enter
-    return '<ENTER>' if $ch eq "\r" || $ch eq "\n";
+    return {type => 'key', key => '<ENTER>'} if $ch eq "\r" || $ch eq "\n";
 
     # Tab
-    return '<TAB>' if $ch eq "\t";
+    return {type => 'key', key => '<TAB>'} if $ch eq "\t";
 
     # Backspace (DEL or BS)
-    return '<BS>' if $ch eq "\x7f" || $ch eq "\x08";
+    return {type => 'key', key => '<BS>'} if $ch eq "\x7f" || $ch eq "\x08";
 
     # Control keys
     my $o = ord($ch);
     if ($o < 32) {
-        return '<C-X>' if $o == 24;    # ^X
-        return '<C-S>' if $o == 19;    # ^S
-        return '<C-O>' if $o == 15;    # ^O
-        return '<C-Q>' if $o == 17;    # ^Q
-        return '<C-F>' if $o == 6;     # ^F
-        return '<C-B>' if $o == 2;     # ^B
-        return '<C-w>' if $o == 23;    # ^W
-                                       # fallthrough: ignore unknown control
-        return '<CTRL>';
+        return {type => 'key', key => '<C-X>'} if $o == 24;    # ^X
+        return {type => 'key', key => '<C-S>'} if $o == 19;    # ^S
+        return {type => 'key', key => '<C-O>'} if $o == 15;    # ^O
+        return {type => 'key', key => '<C-Q>'} if $o == 17;    # ^Q
+        return {type => 'key', key => '<C-F>'} if $o == 6;     # ^F
+        return {type => 'key', key => '<C-B>'} if $o == 2;     # ^B
+        return {type => 'key', key => '<C-w>'} if $o == 23;    # ^W
+        return {type => 'key', key => '<CTRL>'};
     }
 
-    return $ch;                        # printable
+    return {type => 'key', key => $ch};                        # printable
+}
+
+sub read_key {
+    my $ev = read_input_event();
+    return $ev->{type} eq 'key' ? $ev->{key} : '<PASTE>';
 }
 
 # ---- Dispatch ----
+sub handle_paste {
+    my ($E, $txt, $metrics) = @_;
+    $metrics ||= {};
+    return if !defined($txt) || $txt eq '';
+
+    if ($E->{mode} ne 'INSERT') {
+        _log_paste_stats(
+            %$metrics,
+            mode       => $E->{mode},
+            outcome    => 'ignored',
+            text_bytes => length($txt),
+        );
+        set_status($E, "paste ignored in NORMAL");
+        return;
+    }
+
+    my $t0 = time();
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_text_at_cursor($E, $txt);
+    _log_paste_stats(
+        %$metrics,
+        mode       => $E->{mode},
+        outcome    => 'inserted',
+        insert_secs => time() - $t0,
+        text_bytes => length($txt),
+    );
+    set_status($E, "pasted " . _format_paste_size(length($txt)));
+    return;
+}
+
+sub dispatch_input {
+    my ($E, $input) = @_;
+    if (($input->{type} // '') eq 'paste') {
+        handle_paste($E, $input->{text}, $input->{metrics});
+        return;
+    }
+    dispatch_key($E, $input->{key});
+    return;
+}
+
 sub dispatch_key {
     my ($E, $key) = @_;
     if ($E->{mode} eq 'INSERT') {
@@ -2067,7 +2247,16 @@ sub prompt {
         set_status($E, $prefix . $buf, 999999);
         render($E);
 
-        my $k = read_key();
+        my $input = read_input_event($E);
+        if (($input->{type} // '') eq 'paste') {
+            my $txt = $input->{text} // '';
+            $txt =~ s/\n+\z//;
+            $txt =~ s/\n/ /g;
+            $buf .= $txt;
+            next;
+        }
+
+        my $k = $input->{key};
         if ($k eq '<ESC>') {
             $E->{status_msg}   = '';
             $E->{status_until} = 0;
