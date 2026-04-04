@@ -382,6 +382,78 @@ sub inv_ok {
     ok(!Rune::Core::undo_restore($E), "no more undo at bottom");
 }
 
+# --- redo restores the most recently undone change ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => [''],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'a');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'b');
+
+    ok(Rune::Core::undo_restore($E), "undo before redo");
+    is($E->{lines}[0], 'a', "undo moved back one step");
+
+    ok(Rune::Core::redo_restore($E), "redo restores undone change");
+    is($E->{lines}[0], 'ab', "redo returns to edited state");
+    ok(!Rune::Core::redo_restore($E), "no extra redo once redo stack is empty");
+
+    ok(Rune::Core::undo_restore($E), "undo still works after redo");
+    is($E->{lines}[0], 'a', "undo after redo returns to prior state");
+}
+
+# --- redo after insert burst restores the whole burst ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => [''],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'INSERT',
+    );
+
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'a');
+    Rune::Core::undo_save($E);    # ignored during burst
+    Rune::Core::insert_char($E, 'b');
+    Rune::Core::leave_insert($E);
+
+    ok(Rune::Core::undo_restore($E), "undo restores pre-burst state");
+    is($E->{lines}[0], '', "burst undone in one step");
+
+    ok(Rune::Core::redo_restore($E), "redo restores insert burst");
+    is($E->{lines}[0], 'ab', "redo reapplies full burst");
+}
+
+# --- redo is cleared by a fresh edit after undo ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => [''],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'a');
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'b');
+
+    ok(Rune::Core::undo_restore($E), "undo creates redo history");
+    is($E->{lines}[0], 'a', "back at single-char state");
+
+    Rune::Core::undo_save($E);
+    Rune::Core::insert_char($E, 'X');
+    is($E->{lines}[0], 'aX', "fresh edit changes the buffer");
+
+    ok(!Rune::Core::redo_restore($E), "redo is cleared by fresh edit");
+    is($E->{lines}[0], 'aX', "redo failure leaves buffer unchanged");
+}
+
 # --- multi-level undo: cursor + multi-line restoration ---
 {
     my $E = Rune::Core::mk_state(
@@ -2408,6 +2480,20 @@ sub inv_ok {
     is($ev->{text}, "a\nb\nc", "paste event normalizes line endings");
     is_deeply(\@in, [], "read_input_event consumes the opener via ReadKey");
     is_deeply(\@chunks, [], "bracketed paste consumes chunked paste data");
+}
+
+# --- Ctrl-R is decoded as redo ---
+{
+    my @in = ("\x12");
+
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::ReadKey = sub { shift @in };
+
+    my $ev = RUNE::read_input_event();
+
+    is_deeply($ev, {type => 'key', key => '<C-R>'},
+        "read_input_event decodes Ctrl-R");
 }
 
 # --- bracketed paste end marker can arrive in fragments ---

@@ -103,7 +103,7 @@ Tests in `t/core.t` enforce the most important invariants:
 Undo is snapshot-based:
 
 - `undo_take($E)` pushes a snapshot of `lines`, cursor, viewport, `want_x`, and
-  `dirty`.
+  `dirty`, and clears any redo history.
 - `undo_save($E)` is the public entrypoint:
   - In `INSERT` mode, snapshots are **coalesced** using `insert_burst` so that a
     whole insert session becomes one undo step.
@@ -111,6 +111,9 @@ Undo is snapshot-based:
 
 `undo_restore($E)` pops one snapshot, restores fields, and returns to `NORMAL`
 mode (also clears `pending` and `insert_burst`).
+
+`redo_restore($E)` reapplies the most recently undone snapshot. Any fresh edit
+clears the redo stack.
 
 **Guideline:** call `undo_save($E)` *before* mutating operations.
 
@@ -191,7 +194,7 @@ Cursor column computation:
 
 - `<UP>`, `<DOWN>`, `<LEFT>`, `<RIGHT>`, `<HOME>`, `<END>`, `<PGUP>`, `<PGDN>`
 - `<ESC>`, `<ENTER>`, `<TAB>`, `<BS>`
-- Some control keys: `<C-S>`, `<C-Q>`, `<C-O>`, `<C-F>`, `<C-B>`, `<C-X>`, `<C-w>`
+- Some control keys: `<C-S>`, `<C-R>`, `<C-Q>`, `<C-O>`, `<C-F>`, `<C-B>`, `<C-X>`, `<C-w>`
 - `<M-d>` (Alt/Meta-d) via an `ESC` prefix heuristic.
 - Printable characters are returned as single-character strings.
 
@@ -201,7 +204,7 @@ Cursor column computation:
 - `handle_normal` is a direct mapping from vi-like keys to core operations.
   - Operator-pending commands: `dd`, `yy`, `gg`, `r{char}`.
   - Movement: `hjkl`, `w`, `b`, `0`, `$`, `G`, page up/down.
-  - Edit: `i/a/A/I`, `o/O`, `x`, `J`, `u`, `p`, word delete (`<M-d>`, `<C-w>`).
+  - Edit: `i/a/A/I`, `o/O`, `x`, `J`, `u`, `<C-R>`, `p`, word delete (`<M-d>`, `<C-w>`).
   - Search: `/` prompt, `n` repeat (wrap status on wrap).
   - Mark/jump: `m` pushes a jump; `<C-O>` pops from jumpstack.
   - Region selection: `<C-X><C-X>` sets region from `last_jump` to current cursor.
@@ -248,7 +251,7 @@ Principles consistent with the current design:
 - No Ex command language, macros, registers, or syntax highlighting.
 - Bracket matching is naive (does not ignore strings/comments).
 - Horizontal scrolling is char-based; tab expansion is only used when `left == 0`.
-- No redo.# ARCHITECTURE
+# ARCHITECTURE
 
 This repository contains **rune** ("RUNE is Undeniably Not Emacs"), a tiny
 vi-ish terminal editor implemented as a single Perl script: `rune.pl`.
@@ -351,7 +354,7 @@ Tests in `t/core.t` enforce the most important invariants:
 Undo is snapshot-based:
 
 - `undo_take($E)` pushes a snapshot of `lines`, cursor, viewport, `want_x`, and
-  `dirty`.
+  `dirty`, and clears any redo history.
 - `undo_save($E)` is the public entrypoint:
   - In `INSERT` mode, snapshots are **coalesced** using `insert_burst` so that a
     whole insert session becomes one undo step.
@@ -359,6 +362,9 @@ Undo is snapshot-based:
 
 `undo_restore($E)` pops one snapshot, restores fields, and returns to `NORMAL`
 mode (also clears `pending` and `insert_burst`).
+
+`redo_restore($E)` reapplies the most recently undone snapshot. Any fresh edit
+clears the redo stack.
 
 **Guideline:** call `undo_save($E)` *before* mutating operations.
 
@@ -439,7 +445,7 @@ Cursor column computation:
 
 - `<UP>`, `<DOWN>`, `<LEFT>`, `<RIGHT>`, `<HOME>`, `<END>`, `<PGUP>`, `<PGDN>`
 - `<ESC>`, `<ENTER>`, `<TAB>`, `<BS>`
-- Some control keys: `<C-S>`, `<C-Q>`, `<C-O>`, `<C-F>`, `<C-B>`, `<C-X>`, `<C-w>`
+- Some control keys: `<C-S>`, `<C-R>`, `<C-Q>`, `<C-O>`, `<C-F>`, `<C-B>`, `<C-X>`, `<C-w>`
 - `<M-d>` (Alt/Meta-d) via an `ESC` prefix heuristic.
 - Printable characters are returned as single-character strings.
 
@@ -449,7 +455,7 @@ Cursor column computation:
 - `handle_normal` is a direct mapping from vi-like keys to core operations.
   - Operator-pending commands: `dd`, `yy`, `gg`, `r{char}`.
   - Movement: `hjkl`, `w`, `b`, `0`, `$`, `G`, page up/down.
-  - Edit: `i/a/A/I`, `o/O`, `x`, `J`, `u`, `p`, word delete (`<M-d>`, `<C-w>`).
+  - Edit: `i/a/A/I`, `o/O`, `x`, `J`, `u`, `<C-R>`, `p`, word delete (`<M-d>`, `<C-w>`).
   - Search: `/` prompt, `n` repeat (wrap status on wrap).
   - Mark/jump: `m` pushes a jump; `<C-O>` pops from jumpstack.
   - Region selection: `<C-X><C-X>` sets region from `last_jump` to current cursor.
@@ -496,6 +502,5 @@ Principles consistent with the current design:
 - No Ex command language, macros, registers, or syntax highlighting.
 - Bracket matching is naive (does not ignore strings/comments).
 - Horizontal scrolling is char-based; tab expansion is only used when `left == 0`.
-- No redo.
 
 <!-- eof -->

@@ -38,7 +38,7 @@ intentionally minimalist:
 
 =item * Jump stack (C<Ctrl-O>) and a lightweight mark
 
-=item * Multi-level undo (with insert coalescing)
+=item * Multi-level undo/redo (with insert coalescing)
 
 =item * Best-effort copying of yanks/deletes to the system clipboard
 
@@ -181,13 +181,17 @@ plus leading whitespace. Crosses line boundaries if at start of line.
 
 =back
 
-=head2 Undo
+=head2 Undo / redo
 
 =over
 
 =item u
 
 Undo the last change. Undo is multi-level.
+
+=item Ctrl-R
+
+Redo the most recently undone change.
 
 Insert mode edits are coalesced so that a single insert "burst" is undone
 in one step.
@@ -262,12 +266,15 @@ Search is literal (not a regex).
 
 Search forward for C<text>.
 
+=item ?text
+
+Search backward for C<text>.
+
 =item n
 
 Repeat the last search in the same direction.
 
-Repeat search wraps around the buffer automatically, so we haven't
-bothered implementing backwards search yet.
+Repeat search wraps around the buffer automatically in both directions.
 
 =back
 
@@ -334,7 +341,7 @@ then renaming it into place.
 
 =item * No Ex command language, scripting, macros, registers, or visual painting.
 
-=item * No horizontal scrolling.
+=item * Horizontal scrolling is char-based; tabs are only expanded when not scrolled horizontally.
 
 =item * No syntax highlighting.
 

@@ -34,6 +34,7 @@ sub mk_state {
         has_search   => 0,
         jumpstack    => [],
         undo_stack   => [],
+        redo_stack   => [],
         undo_max     => 200,
         rows         => $opt{rows} // 24,
         cols         => $opt{cols} // 80,
@@ -438,13 +439,9 @@ sub ensure_cursor_visible {
     return;
 }
 
-# ---- Undo (single-level, insert burst) ----
-sub undo_take {
+sub _snapshot_state {
     my ($E) = @_;
-    my $st  = $E->{undo_stack} ||= [];
-
-    push @$st,
-      {
+    return {
         lines  => [@{$E->{lines}}],
         cx     => $E->{cx},
         cy     => $E->{cy},
@@ -452,10 +449,45 @@ sub undo_take {
         left   => $E->{left} // 0,
         want_x => $E->{want_x},
         dirty  => $E->{dirty},
-      };
+    };
+}
 
-    my $max = $E->{undo_max} // 200;
+sub _push_capped {
+    my ($st, $snap, $max) = @_;
+    push @$st, $snap;
     shift @$st while @$st > $max;
+    return;
+}
+
+sub _restore_snapshot {
+    my ($E, $U) = @_;
+
+    $E->{lines}  = [@{$U->{lines}}];
+    $E->{cx}     = $U->{cx};
+    $E->{cy}     = $U->{cy};
+    $E->{top}    = $U->{top};
+    $E->{left}   = $U->{left} // 0;
+    $E->{want_x} = $U->{want_x};
+    $E->{dirty}  = $U->{dirty};
+
+    $E->{mode}         = 'NORMAL';
+    $E->{pending}      = undef;
+    $E->{insert_burst} = 0;
+
+    clamp_cursor($E);
+    ensure_cursor_visible($E);
+    return;
+}
+
+# ---- Undo / redo (snapshot-based, insert burst) ----
+sub undo_take {
+    my ($E) = @_;
+    my $st  = $E->{undo_stack} ||= [];
+    my $max = $E->{undo_max} // 200;
+
+    # Any fresh edit invalidates redo history.
+    $E->{redo_stack} = [];
+    _push_capped($st, _snapshot_state($E), $max);
     return;
 }
 
@@ -475,25 +507,29 @@ sub undo_save {
 
 sub undo_restore {
     my ($E) = @_;
-    my $st  = $E->{undo_stack} ||= [];
-    return 0 if !@$st;
+    my $undo = $E->{undo_stack} ||= [];
+    return 0 if !@$undo;
 
-    my $U = pop @$st;
+    my $redo = $E->{redo_stack} ||= [];
+    my $max  = $E->{undo_max} // 200;
 
-    $E->{lines}  = [@{$U->{lines}}];
-    $E->{cx}     = $U->{cx};
-    $E->{cy}     = $U->{cy};
-    $E->{top}    = $U->{top};
-    $E->{left}   = $U->{left} // 0;
-    $E->{want_x} = $U->{want_x};
-    $E->{dirty}  = $U->{dirty};
+    _push_capped($redo, _snapshot_state($E), $max);
+    my $U = pop @$undo;
+    _restore_snapshot($E, $U);
+    return 1;
+}
 
-    $E->{mode}         = 'NORMAL';
-    $E->{pending}      = undef;
-    $E->{insert_burst} = 0;
+sub redo_restore {
+    my ($E) = @_;
+    my $redo = $E->{redo_stack} ||= [];
+    return 0 if !@$redo;
 
-    clamp_cursor($E);
-    ensure_cursor_visible($E);
+    my $undo = $E->{undo_stack} ||= [];
+    my $max  = $E->{undo_max} // 200;
+
+    _push_capped($undo, _snapshot_state($E), $max);
+    my $U = pop @$redo;
+    _restore_snapshot($E, $U);
     return 1;
 }
 
@@ -1809,6 +1845,7 @@ sub read_input_event {
     if ($o < 32) {
         return {type => 'key', key => '<C-X>'} if $o == 24;    # ^X
         return {type => 'key', key => '<C-S>'} if $o == 19;    # ^S
+        return {type => 'key', key => '<C-R>'} if $o == 18;    # ^R
         return {type => 'key', key => '<C-O>'} if $o == 15;    # ^O
         return {type => 'key', key => '<C-Q>'} if $o == 17;    # ^Q
         return {type => 'key', key => '<C-F>'} if $o == 6;     # ^F
@@ -2074,6 +2111,11 @@ sub handle_normal {
     if ($key eq 'u') {
         my $ok = Rune::Core::undo_restore($E);
         set_status($E, "nothing to undo") if !$ok;
+        return;
+    }
+    if ($key eq '<C-R>') {
+        my $ok = Rune::Core::redo_restore($E);
+        set_status($E, "nothing to redo") if !$ok;
         return;
     }
     if ($key eq 'p') {
@@ -2426,7 +2468,7 @@ intentionally minimalist:
 
 =item * Jump stack (C<Ctrl-O>) and a lightweight mark
 
-=item * Multi-level undo (with insert coalescing)
+=item * Multi-level undo/redo (with insert coalescing)
 
 =item * Best-effort copying of yanks/deletes to the system clipboard
 
@@ -2569,13 +2611,17 @@ plus leading whitespace. Crosses line boundaries if at start of line.
 
 =back
 
-=head2 Undo
+=head2 Undo / redo
 
 =over
 
 =item u
 
 Undo the last change. Undo is multi-level.
+
+=item Ctrl-R
+
+Redo the most recently undone change.
 
 Insert mode edits are coalesced so that a single insert "burst" is undone
 in one step.
@@ -2650,12 +2696,15 @@ Search is literal (not a regex).
 
 Search forward for C<text>.
 
+=item ?text
+
+Search backward for C<text>.
+
 =item n
 
 Repeat the last search in the same direction.
 
-Repeat search wraps around the buffer automatically, so we haven't
-bothered implementing backwards search yet.
+Repeat search wraps around the buffer automatically in both directions.
 
 =back
 
@@ -2722,7 +2771,7 @@ then renaming it into place.
 
 =item * No Ex command language, scripting, macros, registers, or visual painting.
 
-=item * No horizontal scrolling.
+=item * Horizontal scrolling is char-based; tabs are only expanded when not scrolled horizontally.
 
 =item * No syntax highlighting.
 
