@@ -31,11 +31,13 @@ sub mk_state {
         yank_line    => '',
         has_yank     => 0,
         last_search  => '',
-        has_search   => 0,
-        jumpstack    => [],
-        undo_stack   => [],
-        redo_stack   => [],
-        undo_max     => 200,
+        has_search       => 0,
+        jumpstack        => [],
+        last_replace_hits => [],
+        last_replace_nav => undef,
+        undo_stack       => [],
+        redo_stack       => [],
+        undo_max         => 200,
         rows         => $opt{rows} // 24,
         cols         => $opt{cols} // 80,
         queue_index  => $opt{queue_index},
@@ -322,6 +324,7 @@ sub replace_in_region {
     my $len_diff          = length($replace) - length($search);
     my $last_y            = -1;
     my $cumulative_offset = 0;
+    my @hits;
 
     for my $m (@matches) {
 
@@ -337,14 +340,58 @@ sub replace_in_region {
         my $line       = $E->{lines}[$m->{y}];
         substr($line, $adjusted_x, length($search), $replace);
         $E->{lines}[$m->{y}] = $line;
+        push @hits, {cy => $m->{y}, cx => $adjusted_x};
 
         $cumulative_offset += $len_diff;
     }
 
-    $E->{dirty} = 1;
+    $E->{dirty}              = 1;
+    $E->{last_replace_hits}  = [@hits];
+    $E->{last_replace_nav}   = undef;
+    $E->{last_replace_exact} = 1;
     clear_region($E);
 
     return scalar @matches;
+}
+
+sub goto_replace_hit {
+    my ($E, $dir) = @_;
+    my $hits = $E->{last_replace_hits} ||= [];
+    return 0 if !@$hits;
+
+    $dir = ($dir && $dir < 0) ? -1 : 1;
+
+    my $i;
+    my $rc = 1;
+
+    if (!defined($E->{last_replace_nav})
+        || $E->{last_replace_nav} < 0
+        || $E->{last_replace_nav} > $#$hits)
+    {
+        $i = $dir > 0 ? 0 : $#$hits;
+    }
+    else {
+        $i = $E->{last_replace_nav} + $dir;
+        if ($i > $#$hits) {
+            $i  = 0;
+            $rc = 2;
+        }
+        elsif ($i < 0) {
+            $i  = $#$hits;
+            $rc = 2;
+        }
+    }
+
+    $E->{last_replace_nav} = $i;
+    $E->{cy}               = $hits->[$i]{cy};
+    $E->{cx}
+      = (!defined($E->{last_replace_exact}) || $E->{last_replace_exact})
+      ? $hits->[$i]{cx}
+      : 0;
+    $E->{want_x} = $E->{cx};
+    clamp_cursor($E);
+    ensure_cursor_visible($E);
+    return $rc;
 }
 
 sub push_jump {
@@ -485,8 +532,11 @@ sub undo_take {
     my $st  = $E->{undo_stack} ||= [];
     my $max = $E->{undo_max} // 200;
 
-    # Any fresh edit invalidates redo history.
-    $E->{redo_stack} = [];
+    # Any fresh edit invalidates redo history and replace-review hits.
+    $E->{redo_stack}         = [];
+    $E->{last_replace_hits}  = [];
+    $E->{last_replace_nav}   = undef;
+    $E->{last_replace_exact} = undef;
     _push_capped($st, _snapshot_state($E), $max);
     return;
 }
@@ -506,7 +556,7 @@ sub undo_save {
 }
 
 sub undo_restore {
-    my ($E) = @_;
+    my ($E)  = @_;
     my $undo = $E->{undo_stack} ||= [];
     return 0 if !@$undo;
 
@@ -516,11 +566,13 @@ sub undo_restore {
     _push_capped($redo, _snapshot_state($E), $max);
     my $U = pop @$undo;
     _restore_snapshot($E, $U);
+    $E->{last_replace_nav}   = undef;
+    $E->{last_replace_exact} = 0 if @{$E->{last_replace_hits} || []};
     return 1;
 }
 
 sub redo_restore {
-    my ($E) = @_;
+    my ($E)  = @_;
     my $redo = $E->{redo_stack} ||= [];
     return 0 if !@$redo;
 
@@ -530,6 +582,8 @@ sub redo_restore {
     _push_capped($undo, _snapshot_state($E), $max);
     my $U = pop @$redo;
     _restore_snapshot($E, $U);
+    $E->{last_replace_nav}   = undef;
+    $E->{last_replace_exact} = 0 if @{$E->{last_replace_hits} || []};
     return 1;
 }
 
@@ -2014,6 +2068,22 @@ sub handle_normal {
             }
             return;
         }
+        elsif ($p eq ']' || $p eq '[') {
+            if ($key eq 'r') {
+                my $hits = $E->{last_replace_hits} ||= [];
+                if (!@$hits) {
+                    set_status($E, "no previous replace");
+                    return;
+                }
+                Rune::Core::push_jump($E);
+                my $ok = Rune::Core::goto_replace_hit($E, $p eq ']' ? 1 : -1);
+                set_status($E, "wrapped") if $ok == 2;
+            }
+            else {
+                set_status($E, "expected 'r'");
+            }
+            return;
+        }
     }
 
     # movement (also allow arrows)
@@ -2110,12 +2180,42 @@ sub handle_normal {
     }
     if ($key eq 'u') {
         my $ok = Rune::Core::undo_restore($E);
-        set_status($E, "nothing to undo") if !$ok;
+        if (!$ok) {
+            set_status($E, "nothing to undo");
+        }
+        else {
+            my $total
+              = scalar(@{$E->{undo_stack} || []})
+              + scalar(@{$E->{redo_stack} || []});
+            my $undone = scalar(@{$E->{redo_stack} || []});
+            set_status($E, "undo $undone/$total");
+        }
+        return;
+    }
+    if ($key eq 'U') {
+        my $total = scalar(@{$E->{undo_stack} || []});
+        if (!$total) {
+            set_status($E, "nothing to undo");
+        }
+        else {
+            my $count = 0;
+            $count++ while Rune::Core::undo_restore($E);
+            set_status($E, "undo $count/$total");
+        }
         return;
     }
     if ($key eq '<C-R>') {
         my $ok = Rune::Core::redo_restore($E);
-        set_status($E, "nothing to redo") if !$ok;
+        if (!$ok) {
+            set_status($E, "nothing to redo");
+        }
+        else {
+            my $total
+              = scalar(@{$E->{undo_stack} || []})
+              + scalar(@{$E->{redo_stack} || []});
+            my $undone = scalar(@{$E->{redo_stack} || []});
+            set_status($E, "redo $undone/$total");
+        }
         return;
     }
     if ($key eq 'p') {
@@ -2144,7 +2244,13 @@ sub handle_normal {
     }
 
     # operator starts
-    if ($key eq 'd' || $key eq 'y' || $key eq 'g' || $key eq 'r') {
+    if ($key eq 'd'
+        || $key eq 'y'
+        || $key eq 'g'
+        || $key eq 'r'
+        || $key eq '['
+        || $key eq ']')
+    {
         $E->{pending} = $key;
         return;
     }

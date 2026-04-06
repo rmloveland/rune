@@ -401,10 +401,65 @@ sub inv_ok {
 
     ok(Rune::Core::redo_restore($E), "redo restores undone change");
     is($E->{lines}[0], 'ab', "redo returns to edited state");
-    ok(!Rune::Core::redo_restore($E), "no extra redo once redo stack is empty");
+    ok(!Rune::Core::redo_restore($E),
+        "no extra redo once redo stack is empty");
 
     ok(Rune::Core::undo_restore($E), "undo still works after redo");
     is($E->{lines}[0], 'a', "undo after redo returns to prior state");
+}
+
+# --- handle_normal reports undo/redo history position ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => [''],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    for my $ch (qw(a b c d e f)) {
+        Rune::Core::undo_save($E);
+        Rune::Core::insert_char($E, $ch);
+    }
+
+    RUNE::handle_normal($E, 'u');
+    is($E->{status_msg}, 'undo 1/6', "u reports first undone step");
+    is($E->{lines}[0], 'abcde', "u undoes one step");
+
+    RUNE::handle_normal($E, 'u');
+    is($E->{status_msg}, 'undo 2/6', "second u reports second undone step");
+    is($E->{lines}[0], 'abcd', "second u undoes next step");
+
+    RUNE::handle_normal($E, '<C-R>');
+    is($E->{status_msg}, 'redo 1/6', "redo reports one step still undone");
+    is($E->{lines}[0], 'abcde', "redo reapplies one step");
+
+    RUNE::handle_normal($E, '<C-R>');
+    is($E->{status_msg}, 'redo 0/6', "redo reports fully replayed history");
+    is($E->{lines}[0], 'abcdef', "redo restores latest state");
+}
+
+# --- 'U' undoes all undoable steps and reports full history position ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => [''],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    for my $ch (qw(a b c d e f g)) {
+        Rune::Core::undo_save($E);
+        Rune::Core::insert_char($E, $ch);
+    }
+
+    RUNE::handle_normal($E, 'U');
+    is($E->{status_msg}, 'undo 7/7', "U reports all undoable steps undone");
+    is($E->{lines}[0], '', "U restores original buffer state");
+
+    RUNE::handle_normal($E, '<C-R>');
+    is($E->{status_msg}, 'redo 6/7', "redo after U reports remaining undone steps");
+    is($E->{lines}[0], 'a', "redo after U reapplies the latest undone step");
 }
 
 # --- redo after insert burst restores the whole burst ---
@@ -1439,6 +1494,165 @@ sub inv_ok {
     ok(Rune::Core::undo_restore($E), "undo 3");
     is($E->{lines}[0], 'the cat sat',
         "first replacement undone - back to original");
+}
+
+# --- '%' stores replace-hit locations for review ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['a b a'],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = {cy => 0, cx => 0};
+    $E->{region_point}  = {cy => 0, cx => 5};
+
+    my $count = Rune::Core::replace_in_region($E, 'a', 'AAAA');
+
+    is($count, 2, "replace_in_region still replaces both matches");
+    is_deeply(
+        $E->{last_replace_hits},
+        [{cy => 0, cx => 0}, {cy => 0, cx => 7}],
+        "replace_in_region stores final hit positions in forward order"
+    );
+    ok(!defined $E->{last_replace_nav},
+        "replace-hit navigator index resets after replace");
+}
+
+# --- replace-hit navigation walks stored hits and wraps ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['foo x foo', 'foo'],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = {cy => 0, cx => 0};
+    $E->{region_point}  = {cy => 1, cx => 3};
+
+    my $count = Rune::Core::replace_in_region($E, 'foo', 'bar');
+
+    is($count, 3, "setup replace creates three review hits");
+
+    my $ok = Rune::Core::goto_replace_hit($E, 1);
+    is($ok, 1, "first forward replace-hit navigation succeeds");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
+        "first forward navigation lands on first replaced site");
+
+    $ok = Rune::Core::goto_replace_hit($E, 1);
+    is($ok, 1, "second forward replace-hit navigation succeeds");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 6],
+        "second forward navigation lands on next replaced site");
+
+    $ok = Rune::Core::goto_replace_hit($E, 1);
+    is($ok, 1, "third forward replace-hit navigation succeeds");
+    is_deeply([$E->{cy}, $E->{cx}], [1, 0],
+        "third forward navigation lands on final replaced site");
+
+    $ok = Rune::Core::goto_replace_hit($E, 1);
+    is($ok, 2, "forward replace-hit navigation wraps");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
+        "wrapped forward navigation returns to first replaced site");
+
+    $ok = Rune::Core::goto_replace_hit($E, -1);
+    is($ok, 2, "backward replace-hit navigation wraps");
+    is_deeply([$E->{cy}, $E->{cx}], [1, 0],
+        "wrapped backward navigation returns to last replaced site");
+}
+
+# --- ']r' and '[r' navigate replace hits via handle_normal ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['bar bar'],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{last_replace_hits}
+      = [{cy => 0, cx => 1}, {cy => 0, cx => 5}];
+
+    RUNE::handle_normal($E, ']');
+    is($E->{pending}, ']', "']' enters replace-hit navigation pending state");
+
+    RUNE::handle_normal($E, 'r');
+    is($E->{pending}, undef, "pending cleared after ']r'");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 1],
+        "]r jumps to first replace hit");
+    is(scalar @{$E->{jumpstack}}, 1, "]r pushes previous location onto jump stack");
+    is_deeply(
+        [$E->{jumpstack}[-1]{cy}, $E->{jumpstack}[-1]{cx}],
+        [0, 0],
+        "]r stores the pre-navigation location as a jump"
+    );
+
+    RUNE::handle_normal($E, '[');
+    RUNE::handle_normal($E, 'r');
+    is_deeply([$E->{cy}, $E->{cx}], [0, 5],
+        "[r jumps to the previous replace hit");
+}
+
+# --- replace-hit review list survives undo/redo but falls back to line-only ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['aa'],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = {cy => 0, cx => 0};
+    $E->{region_point}  = {cy => 0, cx => 2};
+
+    ok(Rune::Core::replace_in_region($E, 'a', 'b'),
+        "setup replace populates replace-hit review list");
+    ok(@{$E->{last_replace_hits}}, "replace-hit review list populated");
+
+    Rune::Core::undo_save($E);
+    is_deeply($E->{last_replace_hits}, [],
+        "fresh edit clears replace-hit review list");
+    ok(!defined $E->{last_replace_nav},
+        "fresh edit clears replace-hit navigator index");
+
+    Rune::Core::insert_char($E, '!');
+    $E->{last_replace_hits}  = [{cy => 0, cx => 1}, {cy => 0, cx => 2}];
+    $E->{last_replace_nav}   = 1;
+    $E->{last_replace_exact} = 1;
+
+    ok(Rune::Core::undo_restore($E), "undo works after fresh edit");
+    is_deeply(
+        $E->{last_replace_hits},
+        [{cy => 0, cx => 1}, {cy => 0, cx => 2}],
+        "undo preserves replace-hit review list"
+    );
+    ok(!defined $E->{last_replace_nav},
+        "undo resets replace-hit navigator index");
+    ok(!$E->{last_replace_exact},
+        "undo downgrades replace-hit navigation to line-only");
+    is(Rune::Core::goto_replace_hit($E, 1), 1,
+        "replace-hit navigation still works after undo");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
+        "after undo replace-hit navigation falls back to line start");
+
+    ok(Rune::Core::redo_restore($E), "redo works after undo");
+    is_deeply(
+        $E->{last_replace_hits},
+        [{cy => 0, cx => 1}, {cy => 0, cx => 2}],
+        "redo preserves replace-hit review list"
+    );
+    ok(!defined $E->{last_replace_nav},
+        "redo resets replace-hit navigator index");
+    ok(!$E->{last_replace_exact},
+        "redo keeps replace-hit navigation in line-only mode");
+    is(Rune::Core::goto_replace_hit($E, -1), 1,
+        "replace-hit navigation still works after redo");
+    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
+        "after redo replace-hit navigation still falls back to line start");
 }
 
 # --- 'M-d' deletes word forward ---
@@ -2492,8 +2706,11 @@ sub inv_ok {
 
     my $ev = RUNE::read_input_event();
 
-    is_deeply($ev, {type => 'key', key => '<C-R>'},
-        "read_input_event decodes Ctrl-R");
+    is_deeply(
+        $ev,
+        {type => 'key', key => '<C-R>'},
+        "read_input_event decodes Ctrl-R"
+    );
 }
 
 # --- bracketed paste end marker can arrive in fragments ---
@@ -2686,8 +2903,8 @@ sub inv_ok {
 
     RUNE::handle_normal($E, '/');
 
-    is_deeply([$E->{cy}, $E->{cx}], [2, 4],
-        "empty '/' reuses last pattern in forward direction");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [2, 4], "empty '/' reuses last pattern in forward direction");
     is($E->{last_search},     'foo', "empty '/' keeps last pattern");
     is($E->{last_search_dir}, 1,     "empty '/' flips direction to forward");
 }
@@ -2708,8 +2925,8 @@ sub inv_ok {
 
     RUNE::handle_normal($E, '?');
 
-    is_deeply([$E->{cy}, $E->{cx}], [1, 4],
-        "empty '?' reuses last pattern in backward direction");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [1, 4], "empty '?' reuses last pattern in backward direction");
     is($E->{last_search},     'foo', "empty '?' keeps last pattern");
     is($E->{last_search_dir}, -1,    "empty '?' flips direction to backward");
 }
