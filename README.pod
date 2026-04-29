@@ -23,6 +23,29 @@ rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl 
     # start with an empty buffer
     rune.pl
 
+=head1 INSTALLATION
+
+To install the terminal editor as C<rune> in C<~/bin>:
+
+    make install
+
+After that, run it from a terminal:
+
+    rune path/to/file.txt
+
+On macOS, rune can also be installed as a Finder/Open With application:
+
+    make install-macapp
+
+This builds C<dist/Rune.app>, copies it to C</Applications/Rune.app>, and
+registers it with LaunchServices so it can appear in Finder's C<Open With>
+menu for common text and code files.
+
+To build or register the app without installing it into C</Applications>:
+
+    make macapp
+    make register-macapp
+
 =head1 DESCRIPTION
 
 C<rune> is a small, terminal-only, vi-inspired text editor. It is

@@ -1,12 +1,27 @@
 EXE := rune
+MACAPP := dist/Rune.app
+MACAPP_INSTALL := /Applications/Rune.app
+LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+.PHONY: all macapp install-macapp register-macapp register-installed-macapp tidy readme readme-html install man critique podcheck bat winstall test clean diff
 
 all: install
 
-macapp:
-	scripts/build-macos-app
+macapp: $(MACAPP)
 
-register-macapp:
-	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f dist/Rune.app
+$(MACAPP): scripts/build-macos-app scripts/Rune.jxa $(EXE).pl
+	scripts/build-macos-app "$(MACAPP)"
+
+install-macapp: $(MACAPP)
+	rm -rf "$(MACAPP_INSTALL)"
+	cp -R "$(MACAPP)" "$(MACAPP_INSTALL)"
+	"$(LSREGISTER)" -f "$(MACAPP_INSTALL)"
+
+register-macapp: $(MACAPP)
+	"$(LSREGISTER)" -f "$(MACAPP)"
+
+register-installed-macapp:
+	"$(LSREGISTER)" -f "$(MACAPP_INSTALL)"
 
 tidy:
 	perltidy -b -bext='/' $(EXE).pl && \
