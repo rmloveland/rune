@@ -1,3 +1,5 @@
 *~
 *.tdy
 .DS_Store
+AGENT_COMMIT_MSG.txt
+dist/

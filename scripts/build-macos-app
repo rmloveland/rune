@@ -1,0 +1,78 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+APP=${1:-"$ROOT/dist/Rune.app"}
+RUNE_EXECUTABLE=${RUNE_EXECUTABLE:-"$ROOT/rune.pl"}
+PLIST_BUDDY=/usr/libexec/PlistBuddy
+
+if [ ! -f "$RUNE_EXECUTABLE" ]; then
+	echo "rune script not found: $RUNE_EXECUTABLE" >&2
+	exit 1
+fi
+
+case "$APP" in
+	*.app) ;;
+	*)
+		echo "app output path must end in .app: $APP" >&2
+		exit 1
+		;;
+esac
+
+if [ -e "$APP" ]; then
+	rm -rf "$APP"
+fi
+
+mkdir -p "$(dirname "$APP")"
+osacompile -l JavaScript -o "$APP" "$ROOT/scripts/Rune.jxa"
+printf '%s' "$RUNE_EXECUTABLE" > "$APP/Contents/Resources/rune-path.txt"
+
+INFO="$APP/Contents/Info.plist"
+
+"$PLIST_BUDDY" -c "Set :CFBundleName Rune" "$INFO" 2>/dev/null ||
+	"$PLIST_BUDDY" -c "Add :CFBundleName string Rune" "$INFO"
+"$PLIST_BUDDY" -c "Set :CFBundleDisplayName Rune" "$INFO" 2>/dev/null ||
+	"$PLIST_BUDDY" -c "Add :CFBundleDisplayName string Rune" "$INFO"
+"$PLIST_BUDDY" -c "Set :CFBundleIdentifier net.rune-editor.Rune" "$INFO" 2>/dev/null ||
+	"$PLIST_BUDDY" -c "Add :CFBundleIdentifier string net.rune-editor.Rune" "$INFO"
+"$PLIST_BUDDY" -c "Set :CFBundleShortVersionString 0.1" "$INFO" 2>/dev/null ||
+	"$PLIST_BUDDY" -c "Add :CFBundleShortVersionString string 0.1" "$INFO"
+"$PLIST_BUDDY" -c "Set :CFBundleVersion 1" "$INFO" 2>/dev/null ||
+	"$PLIST_BUDDY" -c "Add :CFBundleVersion string 1" "$INFO"
+"$PLIST_BUDDY" -c "Set :NSAppleEventsUsageDescription Rune opens Terminal to run the editor." "$INFO" 2>/dev/null ||
+	"$PLIST_BUDDY" -c "Add :NSAppleEventsUsageDescription string Rune opens Terminal to run the editor." "$INFO"
+
+for key in \
+	NSAppleMusicUsageDescription \
+	NSCalendarsUsageDescription \
+	NSCameraUsageDescription \
+	NSContactsUsageDescription \
+	NSHomeKitUsageDescription \
+	NSMicrophoneUsageDescription \
+	NSPhotoLibraryUsageDescription \
+	NSRemindersUsageDescription \
+	NSSiriUsageDescription \
+	NSSystemAdministrationUsageDescription
+do
+	"$PLIST_BUDDY" -c "Delete :$key" "$INFO" >/dev/null 2>&1 || true
+done
+
+"$PLIST_BUDDY" -c "Delete :CFBundleDocumentTypes" "$INFO" >/dev/null 2>&1 || true
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes array" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0 dict" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeName string Markdown" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeRole string Editor" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:LSHandlerRank string Alternate" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:LSItemContentTypes array" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:LSItemContentTypes:0 string net.daringfireball.markdown" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:LSItemContentTypes:1 string public.plain-text" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeExtensions array" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeExtensions:0 string md" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeExtensions:1 string markdown" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeExtensions:2 string txt" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeMIMETypes array" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeMIMETypes:0 string text/markdown" "$INFO"
+"$PLIST_BUDDY" -c "Add :CFBundleDocumentTypes:0:CFBundleTypeMIMETypes:1 string text/plain" "$INFO"
+
+echo "created $APP"
+echo "Finder can use this app via Open With for .md, .markdown, and .txt files."

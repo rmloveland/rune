@@ -2,9 +2,15 @@ EXE := rune
 
 all: install
 
+macapp:
+	scripts/build-macos-app
+
+register-macapp:
+	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f dist/Rune.app
+
 tidy:
-	perltidy -b $(EXE).pl && \
-	perltidy -b t/*.t
+	perltidy -b -bext='/' $(EXE).pl && \
+	perltidy -b -bext='/' t/*.t
 
 readme:
 	podselect $(EXE).pl > README.pod

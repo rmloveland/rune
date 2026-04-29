@@ -424,19 +424,19 @@ sub inv_ok {
 
     RUNE::handle_normal($E, 'u');
     is($E->{status_msg}, 'undo 1/6', "u reports first undone step");
-    is($E->{lines}[0], 'abcde', "u undoes one step");
+    is($E->{lines}[0],   'abcde',    "u undoes one step");
 
     RUNE::handle_normal($E, 'u');
     is($E->{status_msg}, 'undo 2/6', "second u reports second undone step");
-    is($E->{lines}[0], 'abcd', "second u undoes next step");
+    is($E->{lines}[0],   'abcd',     "second u undoes next step");
 
     RUNE::handle_normal($E, '<C-R>');
     is($E->{status_msg}, 'redo 1/6', "redo reports one step still undone");
-    is($E->{lines}[0], 'abcde', "redo reapplies one step");
+    is($E->{lines}[0],   'abcde',    "redo reapplies one step");
 
     RUNE::handle_normal($E, '<C-R>');
     is($E->{status_msg}, 'redo 0/6', "redo reports fully replayed history");
-    is($E->{lines}[0], 'abcdef', "redo restores latest state");
+    is($E->{lines}[0],   'abcdef',   "redo restores latest state");
 }
 
 # --- 'U' undoes all undoable steps and reports full history position ---
@@ -455,10 +455,11 @@ sub inv_ok {
 
     RUNE::handle_normal($E, 'U');
     is($E->{status_msg}, 'undo 7/7', "U reports all undoable steps undone");
-    is($E->{lines}[0], '', "U restores original buffer state");
+    is($E->{lines}[0],   '',         "U restores original buffer state");
 
     RUNE::handle_normal($E, '<C-R>');
-    is($E->{status_msg}, 'redo 6/7', "redo after U reports remaining undone steps");
+    is($E->{status_msg}, 'redo 6/7',
+        "redo after U reports remaining undone steps");
     is($E->{lines}[0], 'a', "redo after U reapplies the latest undone step");
 }
 
@@ -1540,28 +1541,28 @@ sub inv_ok {
 
     my $ok = Rune::Core::goto_replace_hit($E, 1);
     is($ok, 1, "first forward replace-hit navigation succeeds");
-    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
-        "first forward navigation lands on first replaced site");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [0, 0], "first forward navigation lands on first replaced site");
 
     $ok = Rune::Core::goto_replace_hit($E, 1);
     is($ok, 1, "second forward replace-hit navigation succeeds");
-    is_deeply([$E->{cy}, $E->{cx}], [0, 6],
-        "second forward navigation lands on next replaced site");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [0, 6], "second forward navigation lands on next replaced site");
 
     $ok = Rune::Core::goto_replace_hit($E, 1);
     is($ok, 1, "third forward replace-hit navigation succeeds");
-    is_deeply([$E->{cy}, $E->{cx}], [1, 0],
-        "third forward navigation lands on final replaced site");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [1, 0], "third forward navigation lands on final replaced site");
 
     $ok = Rune::Core::goto_replace_hit($E, 1);
     is($ok, 2, "forward replace-hit navigation wraps");
-    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
-        "wrapped forward navigation returns to first replaced site");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [0, 0], "wrapped forward navigation returns to first replaced site");
 
     $ok = Rune::Core::goto_replace_hit($E, -1);
     is($ok, 2, "backward replace-hit navigation wraps");
-    is_deeply([$E->{cy}, $E->{cx}], [1, 0],
-        "wrapped backward navigation returns to last replaced site");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [1, 0], "wrapped backward navigation returns to last replaced site");
 }
 
 # --- ']r' and '[r' navigate replace hits via handle_normal ---
@@ -1573,27 +1574,23 @@ sub inv_ok {
         mode  => 'NORMAL',
     );
 
-    $E->{last_replace_hits}
-      = [{cy => 0, cx => 1}, {cy => 0, cx => 5}];
+    $E->{last_replace_hits} = [{cy => 0, cx => 1}, {cy => 0, cx => 5}];
 
     RUNE::handle_normal($E, ']');
     is($E->{pending}, ']', "']' enters replace-hit navigation pending state");
 
     RUNE::handle_normal($E, 'r');
     is($E->{pending}, undef, "pending cleared after ']r'");
-    is_deeply([$E->{cy}, $E->{cx}], [0, 1],
-        "]r jumps to first replace hit");
-    is(scalar @{$E->{jumpstack}}, 1, "]r pushes previous location onto jump stack");
-    is_deeply(
-        [$E->{jumpstack}[-1]{cy}, $E->{jumpstack}[-1]{cx}],
-        [0, 0],
-        "]r stores the pre-navigation location as a jump"
-    );
+    is_deeply([$E->{cy}, $E->{cx}], [0, 1], "]r jumps to first replace hit");
+    is(scalar @{$E->{jumpstack}},
+        1, "]r pushes previous location onto jump stack");
+    is_deeply([$E->{jumpstack}[-1]{cy}, $E->{jumpstack}[-1]{cx}],
+        [0, 0], "]r stores the pre-navigation location as a jump");
 
     RUNE::handle_normal($E, '[');
     RUNE::handle_normal($E, 'r');
-    is_deeply([$E->{cy}, $E->{cx}], [0, 5],
-        "[r jumps to the previous replace hit");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [0, 5], "[r jumps to the previous replace hit");
 }
 
 # --- replace-hit review list survives undo/redo but falls back to line-only ---
@@ -1609,13 +1606,15 @@ sub inv_ok {
     $E->{region_anchor} = {cy => 0, cx => 0};
     $E->{region_point}  = {cy => 0, cx => 2};
 
-    ok(Rune::Core::replace_in_region($E, 'a', 'b'),
-        "setup replace populates replace-hit review list");
+    ok(
+        Rune::Core::replace_in_region($E, 'a', 'b'),
+        "setup replace populates replace-hit review list"
+    );
     ok(@{$E->{last_replace_hits}}, "replace-hit review list populated");
 
     Rune::Core::undo_save($E);
-    is_deeply($E->{last_replace_hits}, [],
-        "fresh edit clears replace-hit review list");
+    is_deeply($E->{last_replace_hits},
+        [], "fresh edit clears replace-hit review list");
     ok(!defined $E->{last_replace_nav},
         "fresh edit clears replace-hit navigator index");
 
@@ -1634,10 +1633,10 @@ sub inv_ok {
         "undo resets replace-hit navigator index");
     ok(!$E->{last_replace_exact},
         "undo downgrades replace-hit navigation to line-only");
-    is(Rune::Core::goto_replace_hit($E, 1), 1,
-        "replace-hit navigation still works after undo");
-    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
-        "after undo replace-hit navigation falls back to line start");
+    is(Rune::Core::goto_replace_hit($E, 1),
+        1, "replace-hit navigation still works after undo");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [0, 0], "after undo replace-hit navigation falls back to line start");
 
     ok(Rune::Core::redo_restore($E), "redo works after undo");
     is_deeply(
@@ -1649,9 +1648,10 @@ sub inv_ok {
         "redo resets replace-hit navigator index");
     ok(!$E->{last_replace_exact},
         "redo keeps replace-hit navigation in line-only mode");
-    is(Rune::Core::goto_replace_hit($E, -1), 1,
-        "replace-hit navigation still works after redo");
-    is_deeply([$E->{cy}, $E->{cx}], [0, 0],
+    is(Rune::Core::goto_replace_hit($E, -1),
+        1, "replace-hit navigation still works after redo");
+    is_deeply([$E->{cy}, $E->{cx}],
+        [0, 0],
         "after redo replace-hit navigation still falls back to line start");
 }
 

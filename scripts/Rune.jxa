@@ -1,0 +1,80 @@
+ObjC.import('Foundation');
+
+function shellQuote(value) {
+  return "'" + String(value).replace(/'/g, "'\\''") + "'";
+}
+
+function resourcePath(name, ext) {
+  var bundle = $.NSBundle.mainBundle;
+  var path = bundle.pathForResourceOfType($(name), $(ext));
+  if (path === null) {
+    throw new Error('missing bundled resource: ' + name + '.' + ext);
+  }
+  return ObjC.unwrap(path);
+}
+
+function readTextFile(path) {
+  var text = $.NSString.stringWithContentsOfFileEncodingError(
+    $(path),
+    $.NSUTF8StringEncoding,
+    null
+  );
+  if (text === null) {
+    throw new Error('could not read ' + path);
+  }
+  return ObjC.unwrap(text);
+}
+
+function writeTextFile(path, text) {
+  var nsText = $.NSString.alloc.initWithUTF8String(text);
+  var ok = nsText.writeToFileAtomicallyEncodingError(
+    $(path),
+    true,
+    $.NSUTF8StringEncoding,
+    null
+  );
+  if (!ok) {
+    throw new Error('could not write ' + path);
+  }
+}
+
+function runePath() {
+  return readTextFile(resourcePath('rune-path', 'txt'));
+}
+
+function tempCommandPath() {
+  var tmp = ObjC.unwrap($.NSTemporaryDirectory());
+  var name = 'rune.' + Date.now() + '.' + Math.floor(Math.random() * 1000000);
+  return tmp + name + '.command';
+}
+
+function normalizeDocumentPath(doc) {
+  var path = String(doc);
+  if (path.indexOf('file://') === 0) {
+    path = decodeURI(path.replace(/^file:\/\//, ''));
+  }
+  return path;
+}
+
+function launchRune(paths) {
+  var cmd = 'perl ' + shellQuote(runePath());
+  paths.forEach(function(path) {
+    cmd += ' ' + shellQuote(path);
+  });
+
+  var commandFile = tempCommandPath();
+  writeTextFile(commandFile, '#!/bin/sh\nrm -- "$0"\nexec ' + cmd + '\n');
+
+  var app = Application.currentApplication();
+  app.includeStandardAdditions = true;
+  app.doShellScript('chmod +x ' + shellQuote(commandFile) +
+    ' && open -a Terminal ' + shellQuote(commandFile));
+}
+
+function run() {
+  launchRune([]);
+}
+
+function openDocuments(documents) {
+  launchRune(documents.map(normalizeDocumentPath));
+}

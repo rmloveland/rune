@@ -16,36 +16,36 @@ sub mk_state {
     $lines = [''] if !@$lines;
 
     my $E = {
-        lines        => [@$lines],
-        cx           => $opt{cx}   // 0,
-        cy           => $opt{cy}   // 0,
-        top          => $opt{top}  // 0,
-        left         => $opt{left} // 0,    # horizontal scroll (char offset)
-        want_x       => $opt{want_x},             # filled below if undef
-        mode         => $opt{mode} // 'NORMAL',
-        pending      => undef,
-        filename     => $opt{filename} // '',
-        dirty        => $opt{dirty}    // 0,
-        status_msg   => '',
-        status_until => 0,
-        yank_line    => '',
-        has_yank     => 0,
-        last_search  => '',
-        has_search       => 0,
-        jumpstack        => [],
+        lines    => [@$lines],
+        cx       => $opt{cx}   // 0,
+        cy       => $opt{cy}   // 0,
+        top      => $opt{top}  // 0,
+        left     => $opt{left} // 0,    # horizontal scroll (char offset)
+        want_x   => $opt{want_x},             # filled below if undef
+        mode     => $opt{mode} // 'NORMAL',
+        pending  => undef,
+        filename => $opt{filename} // '',
+        dirty    => $opt{dirty}    // 0,
+        status_msg        => '',
+        status_until      => 0,
+        yank_line         => '',
+        has_yank          => 0,
+        last_search       => '',
+        has_search        => 0,
+        jumpstack         => [],
         last_replace_hits => [],
-        last_replace_nav => undef,
-        undo_stack       => [],
-        redo_stack       => [],
-        undo_max         => 200,
-        rows         => $opt{rows} // 24,
-        cols         => $opt{cols} // 80,
-        queue_index  => $opt{queue_index},
-        queue_total  => $opt{queue_total},
-        undo         => undef,
-        insert_burst => 0,
-        quit         => 0,
-        quit_all     => 0,
+        last_replace_nav  => undef,
+        undo_stack        => [],
+        redo_stack        => [],
+        undo_max          => 200,
+        rows              => $opt{rows} // 24,
+        cols              => $opt{cols} // 80,
+        queue_index       => $opt{queue_index},
+        queue_total       => $opt{queue_total},
+        undo              => undef,
+        insert_burst      => 0,
+        quit              => 0,
+        quit_all          => 0,
     };
 }
 
@@ -364,7 +364,7 @@ sub goto_replace_hit {
     my $i;
     my $rc = 1;
 
-    if (!defined($E->{last_replace_nav})
+    if (   !defined($E->{last_replace_nav})
         || $E->{last_replace_nav} < 0
         || $E->{last_replace_nav} > $#$hits)
     {
@@ -2184,8 +2184,7 @@ sub handle_normal {
             set_status($E, "nothing to undo");
         }
         else {
-            my $total
-              = scalar(@{$E->{undo_stack} || []})
+            my $total = scalar(@{$E->{undo_stack} || []})
               + scalar(@{$E->{redo_stack} || []});
             my $undone = scalar(@{$E->{redo_stack} || []});
             set_status($E, "undo $undone/$total");
@@ -2210,8 +2209,7 @@ sub handle_normal {
             set_status($E, "nothing to redo");
         }
         else {
-            my $total
-              = scalar(@{$E->{undo_stack} || []})
+            my $total = scalar(@{$E->{undo_stack} || []})
               + scalar(@{$E->{redo_stack} || []});
             my $undone = scalar(@{$E->{redo_stack} || []});
             set_status($E, "redo $undone/$total");
@@ -2244,7 +2242,7 @@ sub handle_normal {
     }
 
     # operator starts
-    if ($key eq 'd'
+    if (   $key eq 'd'
         || $key eq 'y'
         || $key eq 'g'
         || $key eq 'r'
