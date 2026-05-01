@@ -59,6 +59,7 @@ test:
 
 clean:
 	@rm -f *.tdy *~ *.bak *.patch t/*.bak >/dev/null 2>&1 || true
+	@rm -rf "$(MACAPP)" >/dev/null 2>&1 || true
 
 diff:
 	GIT_PAGER=less git diff .
