@@ -39,7 +39,8 @@ On macOS, rune can also be installed as a Finder/Open With application:
 
 This builds C<dist/Rune.app>, copies it to C</Applications/Rune.app>, and
 registers it with LaunchServices so it can appear in Finder's C<Open With>
-menu for common text and code files.
+menu for common text and code files. It does not make Rune the default app
+for those file types.
 
 To build or register the app without installing it into C</Applications>:
 
