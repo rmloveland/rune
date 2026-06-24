@@ -451,8 +451,9 @@ sub clamp_cursor {
 }
 
 sub ensure_cursor_visible {
-    my ($E) = @_;
-    my $text_h = ($E->{rows} // 24) - 1;
+    my ($E)      = @_;
+    my $reserved = $E->{reserved_rows} // 0;
+    my $text_h   = ($E->{rows} // 24) - 1 - $reserved;
     $text_h = 1 if $text_h < 1;
 
     if ($E->{cy} < $E->{top}) {
@@ -1421,6 +1422,9 @@ use strict;
 use warnings;
 use Term::ReadKey qw(ReadMode ReadKey GetTerminalSize);
 use Time::HiRes   qw(time);
+use Fcntl         qw(F_GETFL F_SETFL O_NONBLOCK);
+use Errno         qw(EAGAIN EWOULDBLOCK);
+use POSIX         qw(WNOHANG setsid);
 
 sub _parse_startup_location {
     my ($spec) = @_;
@@ -1544,6 +1548,149 @@ sub main {
     return 0;
 }
 
+sub repl_append {
+    my ($E, $text) = @_;
+    return if !defined($text) || $text eq '';
+
+    $text =~ s/\r\n/\n/g;
+    $text =~ s/\r/\n/g;
+    $text =~ s/\e\[[0-?]*[ -\/]*[@-~]//g;
+
+    my $lines = $E->{repl_transcript} ||= [''];
+    my @parts = split /\n/, $text, -1;
+    $lines->[-1] .= shift @parts if @parts;
+    push @$lines, @parts;
+
+    my $max = $E->{repl_max_lines} // 200;
+    splice @$lines, 0, @$lines - $max if @$lines > $max;
+    return;
+}
+
+sub _repl_set_nonblocking {
+    my ($fh) = @_;
+    my $flags = fcntl($fh, F_GETFL, 0);
+    return 0 if !defined $flags;
+    return fcntl($fh, F_SETFL, $flags | O_NONBLOCK) ? 1 : 0;
+}
+
+sub repl_start {
+    my ($E) = @_;
+    return 1 if $E->{repl_running} && $E->{repl_fh};
+
+    my $cmd = $E->{repl_cmd};
+    if (!defined($cmd) || $cmd eq '') {
+        set_status($E, "no REPL configured");
+        return 0;
+    }
+
+    my $ok = eval { require IO::Pty; 1 };
+    if (!$ok) {
+        set_status($E, "REPL requires IO::Pty / IO::Tty");
+        return 0;
+    }
+
+    my $pty = eval { IO::Pty->new };
+    if (!$pty) {
+        set_status($E, "could not start REPL");
+        return 0;
+    }
+
+    my $pid = fork();
+    if (!defined $pid) {
+        set_status($E, "could not fork REPL");
+        return 0;
+    }
+
+    if ($pid == 0) {
+        eval { setsid(); };
+        my $slave = $pty->slave;
+        open STDIN,  '<&', $slave or exit 127;
+        open STDOUT, '>&', $slave or exit 127;
+        open STDERR, '>&', $slave or exit 127;
+        close $pty;
+        close $slave;
+
+        my $shell = $ENV{SHELL} || '/bin/sh';
+        exec $shell, '-lc', $cmd or do {
+            print STDERR "exec failed: $!\n";
+            exit 127;
+        };
+    }
+
+    eval { $pty->close_slave; };
+    _repl_set_nonblocking($pty);
+
+    $E->{repl_fh}      = $pty;
+    $E->{repl_pid}     = $pid;
+    $E->{repl_running} = 1;
+    $E->{repl_visible} = 1;
+    repl_append($E, "[REPL started: $cmd]\n");
+    return 1;
+}
+
+sub repl_mark_dead {
+    my ($E, $msg) = @_;
+    close $E->{repl_fh} if $E->{repl_fh};
+    if ($E->{repl_pid}) {
+        my $done = waitpid($E->{repl_pid}, WNOHANG);
+        if ($done == 0) {
+            kill 'TERM', $E->{repl_pid};
+            waitpid($E->{repl_pid}, 0);
+        }
+    }
+    delete $E->{repl_fh};
+    delete $E->{repl_pid};
+    $E->{repl_running} = 0;
+    repl_append($E, $msg . "\n") if defined($msg) && $msg ne '';
+    return;
+}
+
+sub repl_shutdown {
+    my ($E) = @_;
+    return if !$E->{repl_fh} && !$E->{repl_pid};
+
+    close $E->{repl_fh} if $E->{repl_fh};
+    if ($E->{repl_pid}) {
+        my $done = waitpid($E->{repl_pid}, WNOHANG);
+        if (!$done) {
+            kill 'TERM', $E->{repl_pid};
+            waitpid($E->{repl_pid}, 0);
+        }
+    }
+    delete $E->{repl_fh};
+    delete $E->{repl_pid};
+    $E->{repl_running} = 0;
+    return;
+}
+
+sub repl_poll {
+    my ($E) = @_;
+    return if !$E->{repl_fh};
+
+    my $fh = $E->{repl_fh};
+    for (1 .. 16) {
+        my $buf = '';
+        my $n   = sysread($fh, $buf, 4096);
+        if (defined $n) {
+            if ($n == 0) {
+                repl_mark_dead($E, "[REPL exited]");
+                last;
+            }
+            repl_append($E, $buf);
+            next;
+        }
+        last if $! == EAGAIN || $! == EWOULDBLOCK;
+        repl_mark_dead($E, "[REPL read failed: $!]");
+        last;
+    }
+
+    if ($E->{repl_pid}) {
+        my $done = waitpid($E->{repl_pid}, WNOHANG);
+        repl_mark_dead($E, "[REPL exited]") if $done && $done > 0;
+    }
+    return;
+}
+
 sub event_loop {
     my ($E) = @_;
     term_update_size($E);
@@ -1551,14 +1698,18 @@ sub event_loop {
 
     while (!$E->{quit}) {
         maybe_clear_status($E);
+        repl_poll($E);
         render($E);
 
-        my $input = read_input_event($E);
+        my $timeout = $E->{repl_running} ? 0.05 : 0;
+        my $input   = read_input_event($E, timeout => $timeout);
+        next if ($input->{type} // '') eq 'none';
         dispatch_input($E, $input);
 
         Rune::Core::clamp_cursor($E);
         Rune::Core::ensure_cursor_visible($E);
     }
+    repl_shutdown($E);
     return;
 }
 
@@ -1647,14 +1798,60 @@ sub _expand_tabs_for_display {
 
 # ---- Rendering (full redraw) ----
 
+sub repl_pane_height {
+    my ($E) = @_;
+    return 0 if !$E->{repl_visible};
+
+    my $rows = $E->{rows} // 24;
+    return 0 if $rows < 5;
+
+    my $h   = 5;
+    my $max = $rows - 2;
+    $h = $max if $h > $max;
+    return $h < 1 ? 0 : $h;
+}
+
+sub render_repl_pane {
+    my ($E, $start_row, $height, $safe_cols) = @_;
+    return if $height <= 0;
+
+    my $cols = $E->{cols};
+    my $cmd  = $E->{repl_cmd} // '';
+    my $head = " REPL";
+    if ($E->{repl_visible} && !$E->{repl_running}) {
+        $head .= " (stopped)";
+    }
+    $head .= ": $cmd" if $cmd ne '';
+    $head = substr($head, 0, $safe_cols);
+
+    print "\e[${start_row};1H";
+    print "\e[7m$head";
+    print ' ' x ($safe_cols - length($head)) if length($head) < $safe_cols;
+    print "\e[0m\e[K";
+
+    my $lines  = $E->{repl_transcript} || [];
+    my $body_h = $height - 1;
+    my $first  = @$lines > $body_h ? @$lines - $body_h : 0;
+    for my $i (0 .. $body_h - 1) {
+        my $line = $lines->[$first + $i] // '';
+        $line = substr($line, 0, $safe_cols);
+        my $r = $start_row + 1 + $i;
+        print "\e[${r};1H$line\e[K";
+    }
+    return;
+}
+
 sub render {
     my ($E) = @_;
     term_update_size($E);
+    $E->{reserved_rows} = repl_pane_height($E);
     Rune::Core::ensure_cursor_visible($E);    # handle resize + left scroll
 
-    my $cols      = $E->{cols};
-    my $rows      = $E->{rows};
-    my $text_h    = $rows - 1;
+    my $cols   = $E->{cols};
+    my $rows   = $E->{rows};
+    my $pane_h = $E->{reserved_rows};
+    my $text_h = $rows - 1 - $pane_h;
+    $text_h = 1 if $text_h < 1;
     my $safe_cols = $cols > 1 ? ($cols - 1) : 1;    # avoid full-width prints
 
     my $tabstop = 8;
@@ -1685,6 +1882,8 @@ sub render {
         my $r = $sr + 1;               # 1-based row
         print "\e[${r};1H$out\e[K";    # write line, clear rest
     }
+
+    render_repl_pane($E, $text_h + 1, $pane_h, $safe_cols);
 
     # Status line at bottom row
     print "\e[${rows};1H";
@@ -1879,8 +2078,10 @@ sub _read_bracketed_paste {
 }
 
 sub read_input_event {
-    my ($E) = @_;
-    my $ch = ReadKey(0);
+    my ($E, %opt) = @_;
+    my $timeout = exists $opt{timeout} ? $opt{timeout} : 0;
+    my $ch      = ReadKey($timeout);
+    return {type => 'none'} if !defined $ch && exists $opt{timeout};
     return {type => 'key', key => '<ESC>'} if !defined $ch;
 
     # Escape sequences (arrows, etc.) / lone ESC
@@ -1983,7 +2184,29 @@ sub repl_send_text {
     $text //= '';
     $text .= "\n" if $text !~ /\n\z/;
 
-    # Placeholder until the PTY transport is wired in.
+    return 0 if !repl_start($E);
+
+    my $fh     = $E->{repl_fh};
+    my $offset = 0;
+    while ($offset < length($text)) {
+        my $n = syswrite($fh, $text, length($text) - $offset, $offset);
+        if (!defined $n) {
+            if ($! == EAGAIN || $! == EWOULDBLOCK) {
+                select undef, undef, undef, 0.01;
+                next;
+            }
+            repl_mark_dead($E, "[REPL write failed: $!]");
+            set_status($E, "REPL write failed");
+            return 0;
+        }
+        if ($n == 0) {
+            repl_mark_dead($E, "[REPL write failed]");
+            set_status($E, "REPL write failed");
+            return 0;
+        }
+        $offset += $n;
+    }
+
     $E->{repl_last_sent} = $text;
     return 1;
 }
@@ -2610,6 +2833,9 @@ rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl 
     # queue files; +LINE applies to the immediately following file
     rune.pl first.txt +12 second.txt +99:3 third.txt
 
+    # enable a bottom REPL transcript pane
+    rune.pl --repl 'perl -de0' scratch.pl
+
     # start with an empty buffer
     rune.pl
 
@@ -2867,6 +3093,22 @@ If the command fails, the region is replaced with stderr (use C<u> to undo).
 If a region is active, prompt for a search string and replacement string.
 All instances of the search string within the region are replaced.
 Each replacement is a separate undo step.
+
+=back
+
+=head2 REPL pane
+
+If C<--repl CMD> is provided, C<Ctrl-E> starts C<CMD> lazily in a PTY-backed
+child process and shows a small transcript pane at the bottom of the screen.
+The REPL pane never takes focus.
+
+=over
+
+=item Ctrl-E
+
+Send the active region to the REPL if a region is active; otherwise send the
+current line. A trailing newline is added if needed. The region is cleared
+after a successful region send.
 
 =back
 

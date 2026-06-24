@@ -20,6 +20,9 @@ rune (RUNE is Undeniably Not Emacs) - a tiny vi-ish terminal editor in one Perl 
     # queue files; +LINE applies to the immediately following file
     rune.pl first.txt +12 second.txt +99:3 third.txt
 
+    # enable a bottom REPL transcript pane
+    rune.pl --repl 'perl -de0' scratch.pl
+
     # start with an empty buffer
     rune.pl
 
@@ -277,6 +280,22 @@ If the command fails, the region is replaced with stderr (use C<u> to undo).
 If a region is active, prompt for a search string and replacement string.
 All instances of the search string within the region are replaced.
 Each replacement is a separate undo step.
+
+=back
+
+=head2 REPL pane
+
+If C<--repl CMD> is provided, C<Ctrl-E> starts C<CMD> lazily in a PTY-backed
+child process and shows a small transcript pane at the bottom of the screen.
+The REPL pane never takes focus.
+
+=over
+
+=item Ctrl-E
+
+Send the active region to the REPL if a region is active; otherwise send the
+current line. A trailing newline is added if needed. The region is cleared
+after a successful region send.
 
 =back
 

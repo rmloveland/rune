@@ -486,6 +486,15 @@ sub inv_ok {
         repl_cmd => 'perl -de0',
     );
 
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::repl_send_text = sub {
+        my ($E, $text) = @_;
+        $text .= "\n" if $text !~ /\n\z/;
+        $E->{repl_last_sent} = $text;
+        return 1;
+    };
+
     RUNE::handle_normal($E, '<C-E>');
 
     is($E->{repl_last_sent}, "second\n",
@@ -507,6 +516,15 @@ sub inv_ok {
     $E->{region_active} = 1;
     $E->{region_anchor} = {cy => 0, cx => 2};
     $E->{region_point}  = {cy => 1, cx => 3};
+
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::repl_send_text = sub {
+        my ($E, $text) = @_;
+        $text .= "\n" if $text !~ /\n\z/;
+        $E->{repl_last_sent} = $text;
+        return 1;
+    };
 
     RUNE::handle_normal($E, '<C-E>');
 
@@ -541,6 +559,33 @@ sub inv_ok {
         "Ctrl-E does not send without a configured REPL");
     is_deeply($E->{lines}, ['hello'],
         "Ctrl-E without REPL leaves buffer unchanged");
+}
+
+# --- PTY REPL transport sends text and captures output ---
+SKIP: {
+    skip "IO::Pty not installed", 2 if !eval { require IO::Pty; 1 };
+
+    my $cmd = "$^X -e '\$|=1; while (<STDIN>) { print \"out:\$_\" }'";
+    my $E   = Rune::Core::mk_state(
+        lines    => ['abc'],
+        cy       => 0,
+        cx       => 0,
+        mode     => 'NORMAL',
+        repl_cmd => $cmd,
+    );
+
+    ok(RUNE::repl_send_text($E, 'abc'), "repl_send_text writes through PTY");
+
+    my $text = '';
+    for (1 .. 20) {
+        RUNE::repl_poll($E);
+        $text = join "\n", @{$E->{repl_transcript} || []};
+        last if $text =~ /out:abc/;
+        select undef, undef, undef, 0.05;
+    }
+
+    like($text, qr/out:abc/, "PTY REPL output is captured");
+    RUNE::repl_shutdown($E);
 }
 
 # --- 'U' undoes all undoable steps and reports full history position ---
@@ -853,6 +898,48 @@ sub inv_ok {
 
     is_deeply(\@warn, [],
         "render emits no warnings when scrolled past shorter lines");
+}
+
+# --- REPL transcript normalizes output and trims old lines ---
+{
+    my $E = Rune::Core::mk_state(lines => ['hello']);
+    $E->{repl_max_lines} = 3;
+
+    RUNE::repl_append($E, "one\r\ntwo\e[31m!\e[0m\nthree\nfour");
+
+    is_deeply(
+        $E->{repl_transcript},
+        ['two!', 'three', 'four'],
+        "repl_append normalizes, strips ANSI, and trims transcript lines"
+    );
+}
+
+# --- render reserves rows for visible REPL pane ---
+{
+    my $E = Rune::Core::mk_state(
+        lines    => [qw(one two three four five six)],
+        cy       => 5,
+        cx       => 0,
+        rows     => 10,
+        cols     => 40,
+        repl_cmd => 'perl -de0',
+    );
+    $E->{repl_visible}    = 1;
+    $E->{repl_running}    = 1;
+    $E->{repl_transcript} = ['alpha', 'beta'];
+
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::term_update_size = sub { };
+
+    local *STDOUT;
+    open STDOUT, '>', \my $out or die "open STDOUT: $!";
+
+    RUNE::render($E);
+
+    is($E->{reserved_rows}, 5, "render reserves rows for REPL pane");
+    like($out, qr/REPL: perl -de0/, "render includes REPL pane header");
+    like($out, qr/alpha/,           "render includes transcript content");
 }
 
 # --- status line shows queued-file hint ---
