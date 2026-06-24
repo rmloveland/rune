@@ -329,6 +329,43 @@ sub inv_ok {
     ok($E->{region_active}, "region still active after yank_region");
 }
 
+# --- region_text extracts same-line, multi-line, and reversed regions ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['abcde', 'fghij', 'klmno'],
+        cy    => 0,
+        cx    => 0,
+    );
+
+    is(Rune::Core::region_text($E),
+        undef, "region_text returns undef with no active region");
+
+    $E->{region_active} = 1;
+    $E->{region_anchor} = {cy => 0, cx => 1};
+    $E->{region_point}  = {cy => 0, cx => 4};
+    is(Rune::Core::region_text($E),
+        'bcd', "region_text extracts same-line text");
+
+    $E->{region_anchor} = {cy => 0, cx => 2};
+    $E->{region_point}  = {cy => 2, cx => 3};
+    is(Rune::Core::region_text($E),
+        "cde\nfghij\nklm", "region_text extracts multi-line text");
+
+    $E->{region_anchor} = {cy => 2, cx => 3};
+    $E->{region_point}  = {cy => 0, cx => 2};
+    is(Rune::Core::region_text($E),
+        "cde\nfghij\nklm", "region_text normalizes reversed endpoints");
+}
+
+# --- line_text returns the current line ---
+{
+    my $E
+      = Rune::Core::mk_state(lines => ['first', 'second'], cy => 1, cx => 3,);
+
+    is(Rune::Core::line_text($E),
+        'second', "line_text returns the current line");
+}
+
 # --- multi-level undo ---
 {
     my $E = Rune::Core::mk_state(lines => [''], cy => 0, cx => 0,
@@ -437,6 +474,73 @@ sub inv_ok {
     RUNE::handle_normal($E, '<C-R>');
     is($E->{status_msg}, 'redo 0/6', "redo reports fully replayed history");
     is($E->{lines}[0],   'abcdef',   "redo restores latest state");
+}
+
+# --- Ctrl-E sends current line to configured REPL ---
+{
+    my $E = Rune::Core::mk_state(
+        lines    => ['first', 'second'],
+        cy       => 1,
+        cx       => 3,
+        mode     => 'NORMAL',
+        repl_cmd => 'perl -de0',
+    );
+
+    RUNE::handle_normal($E, '<C-E>');
+
+    is($E->{repl_last_sent}, "second\n",
+        "Ctrl-E sends current line with trailing newline");
+    is($E->{status_msg}, 'sent to REPL', "Ctrl-E reports successful send");
+    ok(!$E->{dirty}, "Ctrl-E does not dirty the buffer");
+    is_deeply($E->{undo_stack}, [], "Ctrl-E does not push undo state");
+}
+
+# --- Ctrl-E sends active region and clears it ---
+{
+    my $E = Rune::Core::mk_state(
+        lines    => ['abcde', 'fghij'],
+        cy       => 1,
+        cx       => 3,
+        mode     => 'NORMAL',
+        repl_cmd => 'perl -de0',
+    );
+    $E->{region_active} = 1;
+    $E->{region_anchor} = {cy => 0, cx => 2};
+    $E->{region_point}  = {cy => 1, cx => 3};
+
+    RUNE::handle_normal($E, '<C-E>');
+
+    is($E->{repl_last_sent}, "cde\nfgh\n",
+        "Ctrl-E sends active region with trailing newline");
+    ok(!$E->{region_active}, "Ctrl-E clears region after successful send");
+    is_deeply(
+        $E->{lines},
+        ['abcde', 'fghij'],
+        "Ctrl-E leaves buffer text unchanged"
+    );
+    ok(!$E->{dirty}, "Ctrl-E region send does not dirty the buffer");
+}
+
+# --- Ctrl-E reports missing REPL configuration ---
+{
+    my $E = Rune::Core::mk_state(
+        lines => ['hello'],
+        cy    => 0,
+        cx    => 0,
+        mode  => 'NORMAL',
+    );
+
+    RUNE::handle_normal($E, '<C-E>');
+
+    is(
+        $E->{status_msg},
+        'no REPL configured',
+        "Ctrl-E reports missing REPL command"
+    );
+    ok(!exists $E->{repl_last_sent},
+        "Ctrl-E does not send without a configured REPL");
+    is_deeply($E->{lines}, ['hello'],
+        "Ctrl-E without REPL leaves buffer unchanged");
 }
 
 # --- 'U' undoes all undoable steps and reports full history position ---
@@ -2556,6 +2660,48 @@ sub inv_ok {
     );
 }
 
+# --- argv parser accepts --repl command string ---
+{
+    my ($fh, $path) = tempfile();
+    close $fh or die "close tempfile: $!";
+
+    my ($queue, $err, $opt)
+      = RUNE::_parse_argv_queue('--repl', 'perl -de0', '+2', $path);
+
+    is($err, undef, "repl command parse succeeds");
+    is_deeply(
+        $queue,
+        [{filename => $path, startup_loc => '+2'}],
+        "--repl does not disturb startup location binding"
+    );
+    is($opt->{repl_cmd}, 'perl -de0', "--repl stores the command string");
+}
+
+# --- argv parser accepts --repl=command string ---
+{
+    my ($queue, $err, $opt) = RUNE::_parse_argv_queue('--repl=./osi --flag');
+
+    is($err, undef, "--repl= parse succeeds");
+    is_deeply(
+        $queue,
+        [{filename => '', startup_loc => undef}],
+        "--repl alone opens an empty buffer"
+    );
+    is($opt->{repl_cmd}, './osi --flag', "--repl= stores the command string");
+}
+
+# --- argv parser rejects missing --repl command ---
+{
+    my ($queue, $err) = RUNE::_parse_argv_queue('--repl');
+
+    is($queue, undef, "no queue returned on missing repl command");
+    like(
+        $err,
+        qr/missing command after --repl/,
+        "missing repl command is rejected"
+    );
+}
+
 # --- argv parser rejects consecutive startup locations ---
 {
     my ($fh, $path) = tempfile();
@@ -2710,6 +2856,23 @@ sub inv_ok {
         $ev,
         {type => 'key', key => '<C-R>'},
         "read_input_event decodes Ctrl-R"
+    );
+}
+
+# --- Ctrl-E is decoded as REPL send ---
+{
+    my @in = ("\x05");
+
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::ReadKey = sub { shift @in };
+
+    my $ev = RUNE::read_input_event();
+
+    is_deeply(
+        $ev,
+        {type => 'key', key => '<C-E>'},
+        "read_input_event decodes Ctrl-E"
     );
 }
 

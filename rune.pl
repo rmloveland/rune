@@ -40,6 +40,7 @@ sub mk_state {
         undo_max          => 200,
         rows              => $opt{rows} // 24,
         cols              => $opt{cols} // 80,
+        repl_cmd          => $opt{repl_cmd},
         queue_index       => $opt{queue_index},
         queue_total       => $opt{queue_total},
         undo              => undef,
@@ -77,27 +78,39 @@ sub clear_region {
     return;
 }
 
-sub yank_region {
+sub region_text {
     my ($E) = @_;
     my ($sy, $sx, $ey, $ex) = region_bounds($E);
-    return 0 if !defined $sy;
+    return undef if !defined $sy;
 
     my @lines = @{$E->{lines}};
-    my $out   = '';
 
     if ($sy == $ey) {
         my $line = $lines[$sy] // '';
-        $out = substr($line, $sx, $ex - $sx);
+        return substr($line, $sx, $ex - $sx);
     }
-    else {
-        my $first = $lines[$sy] // '';
-        $out .= substr($first, $sx) . "\n";
-        for my $y ($sy + 1 .. $ey - 1) {
-            $out .= ($lines[$y] // '') . "\n";
-        }
-        my $last = $lines[$ey] // '';
-        $out .= substr($last, 0, $ex);
+
+    my $out   = '';
+    my $first = $lines[$sy] // '';
+    $out .= substr($first, $sx) . "\n";
+    for my $y ($sy + 1 .. $ey - 1) {
+        $out .= ($lines[$y] // '') . "\n";
     }
+    my $last = $lines[$ey] // '';
+    $out .= substr($last, 0, $ex);
+
+    return $out;
+}
+
+sub line_text {
+    my ($E) = @_;
+    return $E->{lines}[$E->{cy}] // '';
+}
+
+sub yank_region {
+    my ($E) = @_;
+    my $out = region_text($E);
+    return 0 if !defined $out;
 
     $E->{yank_kind} = 'char';
     $E->{yank_text} = $out;
@@ -181,23 +194,8 @@ sub shell_on_region {
     my ($sy, $sx, $ey, $ex) = region_bounds($E);
     return 0 if !defined $sy;
 
-    # Extract region text (same logic as yank_region)
-    my @lines = @{$E->{lines}};
-    my $input = '';
-
-    if ($sy == $ey) {
-        my $line = $lines[$sy] // '';
-        $input = substr($line, $sx, $ex - $sx);
-    }
-    else {
-        my $first = $lines[$sy] // '';
-        $input .= substr($first, $sx) . "\n";
-        for my $y ($sy + 1 .. $ey - 1) {
-            $input .= ($lines[$y] // '') . "\n";
-        }
-        my $last = $lines[$ey] // '';
-        $input .= substr($last, 0, $ex);
-    }
+    my $input = region_text($E);
+    return 0 if !defined $input;
 
     # Run command, capture stdout and stderr
     my ($output, $ok) = _run_shell_cmd($cmd, $input);
@@ -1450,12 +1448,27 @@ sub _apply_startup_location {
 
 sub _parse_argv_queue {
     my (@argv) = @_;
-    return ([{filename => '', startup_loc => undef}], undef) if !@argv;
 
     my @queue;
     my $startup_loc;
+    my $repl_cmd;
 
-    for my $arg (@argv) {
+    while (@argv) {
+        my $arg = shift @argv;
+        if ($arg eq '--repl') {
+            return (undef, "missing command after --repl") if !@argv;
+            $repl_cmd = shift @argv;
+            return (undef, "empty command after --repl")
+              if !defined($repl_cmd) || $repl_cmd eq '';
+            next;
+        }
+        if ($arg =~ /\A--repl=(.*)\z/) {
+            $repl_cmd = $1;
+            return (undef, "empty command after --repl")
+              if !defined($repl_cmd) || $repl_cmd eq '';
+            next;
+        }
+
         if (_parse_startup_location($arg)) {
             return (undef, "missing file after startup location")
               if defined $startup_loc;
@@ -1474,18 +1487,20 @@ sub _parse_argv_queue {
             : "missing file after startup location");
     }
 
-    return (\@queue, undef);
+    @queue = ({filename => '', startup_loc => undef}) if !@queue;
+
+    return (\@queue, undef, {repl_cmd => $repl_cmd});
 }
 
 sub _usage_error {
     my ($msg) = @_;
     warn "rune: $msg\n";
-    warn "usage: rune.pl [+LINE[:COL]] [FILE ...]\n";
+    warn "usage: rune.pl [--repl CMD] [+LINE[:COL]] [FILE ...]\n";
     return 2;
 }
 
 sub _build_state_for_entry {
-    my ($entry, $index, $total) = @_;
+    my ($entry, $index, $total, $opt) = @_;
     my $filename = $entry->{filename} // '';
 
     my $lines = load_file($filename);
@@ -1494,16 +1509,19 @@ sub _build_state_for_entry {
         filename    => $filename,
         queue_index => $index,
         queue_total => $total,
+        repl_cmd    => $opt->{repl_cmd},
     );
     _apply_startup_location($E, $entry->{startup_loc});
     return $E;
 }
 
 sub _run_file_queue {
-    my ($queue) = @_;
+    my ($queue, $opt) = @_;
+    $opt ||= {};
     my $total = scalar @$queue;
     for my $index (0 .. $#$queue) {
-        my $E = _build_state_for_entry($queue->[$index], $index, $total);
+        my $E
+          = _build_state_for_entry($queue->[$index], $index, $total, $opt);
         event_loop($E);
         last if $E->{quit_all};
     }
@@ -1511,12 +1529,12 @@ sub _run_file_queue {
 }
 
 sub main {
-    my ($queue, $parse_err) = _parse_argv_queue(@_);
+    my ($queue, $parse_err, $opt) = _parse_argv_queue(@_);
     return _usage_error($parse_err) if defined $parse_err;
 
     term_enter_raw();
     my $ok = eval {
-        _run_file_queue($queue);
+        _run_file_queue($queue, $opt);
         1;
     };
     my $err = $@;
@@ -1900,6 +1918,7 @@ sub read_input_event {
         return {type => 'key', key => '<C-X>'} if $o == 24;    # ^X
         return {type => 'key', key => '<C-S>'} if $o == 19;    # ^S
         return {type => 'key', key => '<C-R>'} if $o == 18;    # ^R
+        return {type => 'key', key => '<C-E>'} if $o == 5;     # ^E
         return {type => 'key', key => '<C-O>'} if $o == 15;    # ^O
         return {type => 'key', key => '<C-Q>'} if $o == 17;    # ^Q
         return {type => 'key', key => '<C-F>'} if $o == 6;     # ^F
@@ -1953,8 +1972,45 @@ sub dispatch_key {
     return;
 }
 
+sub repl_send_text {
+    my ($E, $text) = @_;
+
+    if (!defined($E->{repl_cmd}) || $E->{repl_cmd} eq '') {
+        set_status($E, "no REPL configured");
+        return 0;
+    }
+
+    $text //= '';
+    $text .= "\n" if $text !~ /\n\z/;
+
+    # Placeholder until the PTY transport is wired in.
+    $E->{repl_last_sent} = $text;
+    return 1;
+}
+
+sub send_to_repl {
+    my ($E) = @_;
+
+    my $had_region = $E->{region_active} ? 1 : 0;
+    my $text
+      = $had_region ? Rune::Core::region_text($E) : Rune::Core::line_text($E);
+    return 0 if !defined $text;
+
+    my $ok = repl_send_text($E, $text);
+    if ($ok) {
+        Rune::Core::clear_region($E) if $had_region;
+        set_status($E, "sent to REPL");
+    }
+    return $ok;
+}
+
 sub handle_normal {
     my ($E, $key) = @_;
+
+    if ($key eq '<C-E>') {
+        send_to_repl($E);
+        return;
+    }
 
     # if region marked, delete it
     if ($key eq 'd' && $E->{region_active}) {
