@@ -2929,6 +2929,23 @@ SKIP: {
     is_deeply(\@chunks, [], "bracketed paste consumes chunked paste data");
 }
 
+# --- bracketed paste body may already be buffered by ReadKey ---
+{
+    my @in = split //, "\e[200~buffered\e[201~";
+
+    no warnings 'redefine';
+    no warnings 'once';
+    local *RUNE::ReadKey = sub { shift @in };
+
+    my $ev = RUNE::read_input_event();
+
+    is($ev->{type}, 'paste',
+        "read_input_event returns buffered ReadKey paste as a paste event");
+    is($ev->{text}, 'buffered',
+        "bracketed paste body is read from ReadKey without sysread");
+    is_deeply(\@in, [], "buffered paste consumes terminator");
+}
+
 # --- Ctrl-R is decoded as redo ---
 {
     my @in = ("\x12");

@@ -2028,8 +2028,17 @@ sub _show_paste_progress {
 
 sub _read_paste_chunk {
     my $buf = '';
-    my $n   = sysread(STDIN, $buf, 4096);
-    return undef if !defined($n) || $n <= 0;
+
+    my $first = ReadKey(0.05);
+    return undef if !defined $first;
+    $buf .= $first;
+
+    while (length($buf) < 4096) {
+        my $c = ReadKey(-1);
+        last if !defined $c;
+        $buf .= $c;
+    }
+
     return $buf;
 }
 
