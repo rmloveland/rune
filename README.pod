@@ -287,7 +287,7 @@ Each replacement is a separate undo step.
 
 If C<--repl CMD> is provided, C<Ctrl-E> starts C<CMD> lazily in a PTY-backed
 child process and shows a small transcript pane at the bottom of the screen.
-The REPL pane never takes focus.
+The pane occupies about one third of the terminal height and never takes focus.
 
 =over
 

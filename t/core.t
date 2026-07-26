@@ -937,9 +937,23 @@ SKIP: {
 
     RUNE::render($E);
 
-    is($E->{reserved_rows}, 5, "render reserves rows for REPL pane");
+    is($E->{reserved_rows}, 3,
+        "render reserves about one third of the screen for REPL pane");
     like($out, qr/REPL: perl -de0/, "render includes REPL pane header");
     like($out, qr/alpha/,           "render includes transcript content");
+}
+
+# --- REPL pane height scales with the terminal ---
+{
+    my $E = Rune::Core::mk_state(lines => ['hello'], rows => 24);
+    $E->{repl_visible} = 1;
+
+    is(RUNE::repl_pane_height($E),
+        8, "REPL pane occupies one third of a standard terminal");
+
+    $E->{rows} = 5;
+    is(RUNE::repl_pane_height($E),
+        2, "REPL pane retains a transcript row in a small terminal");
 }
 
 # --- status line shows queued-file hint ---

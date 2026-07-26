@@ -1805,7 +1805,8 @@ sub repl_pane_height {
     my $rows = $E->{rows} // 24;
     return 0 if $rows < 5;
 
-    my $h   = 5;
+    my $h = int($rows / 3);
+    $h = 2 if $h < 2;
     my $max = $rows - 2;
     $h = $max if $h > $max;
     return $h < 1 ? 0 : $h;
@@ -3109,7 +3110,7 @@ Each replacement is a separate undo step.
 
 If C<--repl CMD> is provided, C<Ctrl-E> starts C<CMD> lazily in a PTY-backed
 child process and shows a small transcript pane at the bottom of the screen.
-The REPL pane never takes focus.
+The pane occupies about one third of the terminal height and never takes focus.
 
 =over
 
